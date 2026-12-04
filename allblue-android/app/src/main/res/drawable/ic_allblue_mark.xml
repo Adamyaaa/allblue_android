@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="200dp"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+    <!-- Outer navy orbital arcs (R=90) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M183.207,134.301 A90,90 0 0,1 10.342,107.844"
+        android:strokeWidth="8.5"
+        android:strokeColor="#070B14"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M10.014,98.429 A90,90 0 0,1 30.650,42.636"
+        android:strokeWidth="8.5"
+        android:strokeColor="#070B14"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M50.199,25.034 A90,90 0 0,1 138.036,18.432"
+        android:strokeWidth="8.5"
+        android:strokeColor="#070B14"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M146.353,22.855 A90,90 0 0,1 189.571,108.777"
+        android:strokeWidth="8.5"
+        android:strokeColor="#070B14"
+        android:strokeLineCap="round" />
+
+    <!-- Inner navy orbital arcs (R=60) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M73.130,153.647 A60,60 0 1,1 144.237,59.465"
+        android:strokeWidth="8.5"
+        android:strokeColor="#070B14"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M150.033,66.884 A60,60 0 0,1 98.539,159.982"
+        android:strokeWidth="8.5"
+        android:strokeColor="#070B14"
+        android:strokeLineCap="round" />
+
+    <!-- Three blue spheres (#4E86B5) -->
+    <path
+        android:fillColor="#4E86B5"
+        android:pathData="M29.278,33.117 a10.5,10.5 0 1,0 21,0 a10.5,10.5 0 1,0 -21,0" />
+    <path
+        android:fillColor="#4E86B5"
+        android:pathData="M176.827,121.773 a10.5,10.5 0 1,0 21,0 a10.5,10.5 0 1,0 -21,0" />
+    <path
+        android:fillColor="#4E86B5"
+        android:pathData="M74.985,158.218 a10.5,10.5 0 1,0 21,0 a10.5,10.5 0 1,0 -21,0" />
+
+    <!-- Warm golden home roof chevron + hearth dot (#F2A33A) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M76,104 L100,80 L124,104"
+        android:strokeWidth="12"
+        android:strokeColor="#F2A33A"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#F2A33A"
+        android:pathData="M91.5,117.5 a8.5,8.5 0 1,0 17,0 a8.5,8.5 0 1,0 -17,0" />
+</vector>

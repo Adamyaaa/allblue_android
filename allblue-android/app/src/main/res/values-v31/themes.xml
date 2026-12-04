@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Allblue" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowSplashScreenBackground">#F7F9FC</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_adaptive</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FFFFFF</item>
+    </style>
+</resources>
