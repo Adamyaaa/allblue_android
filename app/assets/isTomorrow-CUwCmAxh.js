@@ -1,0 +1,1 @@
+import{A as e,M as t,P as n,j as r}from"./utils-H0yFPweA.js";function i(e){return n(e,Date.now())}function a(t,n,i){let[a,o]=r(i?.in,t,n);return+e(a)==+e(o)}function o(e,t){return a(n(t?.in||e,e),i(t?.in||e))}function s(e,n){return a(e,t(i(n?.in||e),1),n)}export{o as n,s as t};

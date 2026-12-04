@@ -1,0 +1,10 @@
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!allblue-backend/.env.example
+*.apk
+*.aab
+.kotlin/
+node_modules/
+dist/

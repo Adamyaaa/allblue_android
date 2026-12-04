@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://allbluehealth.com/sitemap.xml
