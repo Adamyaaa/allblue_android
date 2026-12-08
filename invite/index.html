@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Join your family on allblue</title>
+    <link rel="icon" href="/app/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/app/fonts/fonts.css" />
+    <style>
+      :root {
+        --bg: #f7f9fc;
+        --wash: #eef4fc;
+        --card: #ffffff;
+        --ink: #0e2a4a;
+        --muted: #4a5b7a;
+        --primary: #1a6bbf;
+        --border: #e1e8f3;
+        --ok: #1f7a4d;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: linear-gradient(180deg, var(--wash) 0%, var(--bg) 55%);
+        color: var(--ink);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 28px 24px;
+        box-shadow: 0 12px 32px rgba(14, 42, 74, 0.08);
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 18px;
+      }
+      .brand img {
+        height: 28px;
+      }
+      h1 {
+        font-family: "Syne", "Manrope", sans-serif;
+        font-size: 26px;
+        line-height: 1.2;
+        margin: 0 0 10px;
+      }
+      p {
+        font-size: 16px;
+        line-height: 1.5;
+        color: var(--muted);
+        margin: 0 0 20px;
+      }
+      .code-box {
+        background: var(--wash);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 16px;
+        text-align: center;
+        margin-bottom: 18px;
+      }
+      .code-label {
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .code-value {
+        font-family: "IBM Plex Mono", monospace;
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: 4px;
+        color: var(--ink);
+      }
+      .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 52px;
+        border-radius: 999px;
+        font-size: 16px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        border: none;
+        margin-bottom: 10px;
+      }
+      .btn-primary {
+        background: var(--primary);
+        color: #ffffff;
+      }
+      .btn-secondary {
+        background: #ffffff;
+        color: var(--ink);
+        border: 1px solid var(--border);
+      }
+      .hint {
+        margin-top: 12px;
+        font-size: 13px;
+        text-align: center;
+        color: var(--muted);
+      }
+      .hint a {
+        color: var(--primary);
+        font-weight: 600;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <img src="/app/brand/allblue-horizontal-positive.svg" alt="allblue" />
+      </div>
+      <h1>Join your family on allblue</h1>
+      <p>
+        Your family invited you to join their care circle as <strong>Parent</strong>. Open the
+        allblue app below or paste this invite code into <em>"Parent? Have an invite link or code?"</em>.
+      </p>
+      <div class="code-box">
+        <div class="code-label">Parent invite code</div>
+        <div id="inviteCode" class="code-value">—</div>
+      </div>
+      <a id="openAppBtn" class="btn btn-primary" href="allblue://invite">Open in allblue app</a>
+      <button id="copyBtn" class="btn btn-secondary" type="button">Copy invite code</button>
+      <div class="hint">
+        Need the Android app? Ask your family to share it, or visit <a href="/">allbluehealth.com</a>.
+      </div>
+    </main>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var raw = params.get("code") || "";
+        if (!raw) {
+          var parts = window.location.pathname.split("/").filter(Boolean);
+          var tail = parts[parts.length - 1] || "";
+          if (tail && tail.toLowerCase() !== "invite") raw = tail;
+        }
+        var clean = raw.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+        var codeEl = document.getElementById("inviteCode");
+        var openBtn = document.getElementById("openAppBtn");
+        var copyBtn = document.getElementById("copyBtn");
+        if (clean) {
+          codeEl.textContent = clean;
+          openBtn.href = "allblue://invite?code=" + encodeURIComponent(clean);
+        }
+        copyBtn.addEventListener("click", function () {
+          var value = clean || window.location.href;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(value).then(function () {
+              copyBtn.textContent = "Copied!";
+              copyBtn.style.color = "#1f7a4d";
+            });
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>
