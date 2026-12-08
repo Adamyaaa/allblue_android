@@ -17,6 +17,7 @@ const counts = await sql`
   union all select 'sos_events', count(*)::int from sos_events
   union all select 'auth_challenges', count(*)::int from auth_challenges
   union all select 'auth_sessions', count(*)::int from auth_sessions
+  union all select 'parent_invites', count(*)::int from parent_invites
   order by tbl;
 `;
 

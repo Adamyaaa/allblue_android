@@ -19,6 +19,45 @@ export function generateOtpCode(): string {
   return randomInt(100000, 1000000).toString();
 }
 
+const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+export function generateInviteCode(length = 8): string {
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += INVITE_ALPHABET[randomInt(0, INVITE_ALPHABET.length)];
+  }
+  return out;
+}
+
+export function normalizeInviteCode(raw: string): string | null {
+  let candidate = raw.trim();
+  if (!candidate) return null;
+
+  // Support pasted URLs like https://allbluehealth.com/invite?code=XXXX or allblue://invite?code=XXXX
+  if (candidate.includes("://") || candidate.includes("code=")) {
+    try {
+      const parsed = new URL(
+        candidate.includes("://") ? candidate : `https://allbluehealth.com/invite?${candidate}`
+      );
+      const param = parsed.searchParams.get("code");
+      if (param) {
+        candidate = param;
+      } else {
+        const lastSeg = parsed.pathname.split("/").filter(Boolean).pop();
+        if (lastSeg && lastSeg.toLowerCase() !== "invite") {
+          candidate = lastSeg;
+        }
+      }
+    } catch {
+      const match = candidate.match(/code=([A-Za-z0-9_-]+)/i);
+      if (match?.[1]) candidate = match[1];
+    }
+  }
+
+  const cleaned = candidate.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  return cleaned.length >= 6 && cleaned.length <= 16 ? cleaned : null;
+}
+
 function getSigningSecret(): string {
   return process.env.AUTH_SECRET || sha256Hex(process.env.DATABASE_URL || "allblue-dev-secret");
 }

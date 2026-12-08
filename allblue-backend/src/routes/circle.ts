@@ -196,6 +196,7 @@ export function createCircleRouter() {
         title: ctx.circle.title,
         planTier: ctx.circle.planTier,
         city: ctx.circle.city,
+        parentJoined: Boolean(ctx.parent),
         fhm: ctx.fhm
           ? {
               id: ctx.fhm.userId,
@@ -212,9 +213,9 @@ export function createCircleRouter() {
       },
       parent: {
         id: parentId,
-        name: ctx.parent?.fullName ?? auth.fullName,
-        age: parentProfile?.age ?? 74,
-        city: parentProfile?.addressLine ?? ctx.parent?.city ?? "Banjara Hills, Hyderabad",
+        name: ctx.parent?.fullName ?? ctx.circle.parentNameHint ?? "Your Parent",
+        age: parentProfile?.age ?? 70,
+        city: parentProfile?.addressLine ?? ctx.parent?.city ?? ctx.circle.city,
         conditions: parentProfile?.conditions ?? [],
       },
       consent,

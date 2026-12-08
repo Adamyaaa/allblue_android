@@ -5,6 +5,7 @@ import { cors } from "hono/cors";
 import { getDb } from "./db/index.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCircleRouter } from "./routes/circle.js";
+import { createInvitesRouter } from "./routes/invites.js";
 
 const app = new Hono();
 
@@ -22,6 +23,7 @@ app.get("/health", async (c) => {
 });
 
 app.route("/api/auth", createAuthRouter());
+app.route("/api/invites", createInvitesRouter());
 app.route("/api", createCircleRouter());
 
 const port = Number(process.env.PORT || 3001);

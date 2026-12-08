@@ -34,6 +34,7 @@ export const careCircles = pgTable(
     title: text("title").notNull(),
     planTier: text("plan_tier").notNull().default("standard"),
     city: text("city").notNull(),
+    parentNameHint: text("parent_name_hint"),
     primaryFhmId: bigint("primary_fhm_id", { mode: "number" }).references(() => users.id, {
       onDelete: "set null",
     }),
@@ -387,5 +388,33 @@ export const authSessions = pgTable(
   (t) => [
     index("auth_sessions_user_id_idx").on(t.userId),
     index("auth_sessions_token_hash_idx").on(t.tokenHash),
+  ]
+);
+
+export const parentInvites = pgTable(
+  "parent_invites",
+  {
+    id: bigint({ mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
+    circleId: bigint("circle_id", { mode: "number" })
+      .notNull()
+      .references(() => careCircles.id, { onDelete: "cascade" }),
+    createdByUserId: bigint("created_by_user_id", { mode: "number" })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    inviteCode: text("invite_code").notNull().unique(),
+    parentNameHint: text("parent_name_hint"),
+    parentCityHint: text("parent_city_hint"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedByUserId: bigint("accepted_by_user_id", { mode: "number" }).references(
+      () => users.id,
+      { onDelete: "set null" }
+    ),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("parent_invites_circle_id_idx").on(t.circleId),
+    index("parent_invites_created_by_idx").on(t.createdByUserId),
+    index("parent_invites_accepted_by_idx").on(t.acceptedByUserId),
   ]
 );

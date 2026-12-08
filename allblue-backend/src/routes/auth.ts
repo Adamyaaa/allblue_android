@@ -12,43 +12,106 @@ import {
 } from "../db/index.js";
 import {
   generateOtpCode,
-  generateSessionToken,
   normalizeIdentifier,
   safeEqualHex,
   sha256Hex,
   signSignupTicket,
   verifySignupTicket,
 } from "../lib/crypto.js";
+import { sendOtpChallenge } from "../lib/otpProvider.js";
+import { issueSession, resolveUserCircleId } from "../lib/sessions.js";
 import { type AuthEnv, requireAuth } from "../middleware/auth.js";
 
 const CONSUMER_ROLES = new Set(["family", "parent"]);
 const MAX_OTP_ATTEMPTS = 5;
-const SESSION_DAYS = 30;
 
-async function issueSession(
+async function findUserByIdentifier(
   db: ReturnType<typeof getDb>,
-  userId: number,
-  deviceLabel: string | undefined
+  channel: "phone" | "email",
+  identifier: string
 ) {
-  const rawToken = generateSessionToken();
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await db.insert(authSessions).values({
-    userId,
-    tokenHash: sha256Hex(rawToken),
-    deviceLabel: deviceLabel?.slice(0, 80) || "Android",
-    expiresAt,
-  });
-  return rawToken;
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(channel === "email" ? eq(users.email, identifier) : eq(users.phone, identifier))
+    .limit(1);
+  return user ?? null;
 }
 
-async function resolveUserCircleId(db: ReturnType<typeof getDb>, userId: number): Promise<number | null> {
-  const [member] = await db
-    .select({ circleId: circleMembers.circleId })
-    .from(circleMembers)
-    .where(eq(circleMembers.userId, userId))
-    .orderBy(asc(circleMembers.id))
-    .limit(1);
-  return member?.circleId ?? null;
+function isUniqueViolation(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { code?: unknown; cause?: { code?: unknown } };
+  return e.code === "23505" || e.cause?.code === "23505";
+}
+
+async function ensureConsumerCircle(
+  db: ReturnType<typeof getDb>,
+  params: {
+    userId: number;
+    fullName: string;
+    role: "family" | "parent";
+    city: string;
+    parentNameHint: string | null;
+    parentCity: string;
+    existingFhmId?: number | null;
+  }
+): Promise<number> {
+  const existingCircleId = await resolveUserCircleId(db, params.userId);
+  if (existingCircleId) return existingCircleId;
+
+  let fhmId = params.existingFhmId;
+  if (fhmId === undefined) {
+    const [existingDemoFhm] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.role, "fhm"))
+      .orderBy(asc(users.id))
+      .limit(1);
+    fhmId = existingDemoFhm?.id ?? null;
+  }
+
+  const [createdCircle] = await db
+    .insert(careCircles)
+    .values({
+      title: `${params.fullName.split(" ")[0]}'s Family Circle`,
+      planTier: "standard",
+      city: params.parentCity,
+      parentNameHint: params.role === "parent" ? params.fullName : params.parentNameHint,
+      primaryFhmId: fhmId,
+    })
+    .returning();
+
+  const tasks: Promise<unknown>[] = [
+    db.insert(circleMembers).values({
+      circleId: createdCircle.id,
+      userId: params.userId,
+      relationLabel: params.role === "parent" ? "Parent" : "Family",
+      isPrimaryContact: params.role === "family",
+    }),
+  ];
+
+  if (params.role === "parent") {
+    tasks.push(
+      db.insert(parentProfiles).values({
+        circleId: createdCircle.id,
+        userId: params.userId,
+        age: 70,
+        addressLine: params.city,
+        conditions: [],
+      }),
+      db.insert(parentConsents).values({
+        parentId: params.userId,
+        shareVitals: true,
+        shareMedicines: true,
+        shareCareNotes: true,
+        shareMood: false,
+        sharePhotos: true,
+      })
+    );
+  }
+
+  await Promise.all(tasks);
+  return createdCircle.id;
 }
 
 export function createAuthRouter() {
@@ -72,13 +135,29 @@ export function createAuthRouter() {
       expiresAt,
     });
 
+    let delivery;
+    try {
+      delivery = await sendOtpChallenge({
+        identifier: parsed.identifier,
+        channel: parsed.channel,
+        code,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to send verification code.";
+      return c.json({ error: msg }, 502);
+    }
+
+    const isProd = process.env.NODE_ENV === "production";
     const exposeDevOtp =
-      process.env.AUTH_DEV_EXPOSE_OTP !== "false" && process.env.NODE_ENV !== "production";
+      !isProd &&
+      (process.env.AUTH_DEV_EXPOSE_OTP === "true" ||
+        (!delivery.delivered && process.env.AUTH_DEV_EXPOSE_OTP !== "false"));
 
     return c.json({
       ok: true,
       identifier: parsed.identifier,
       channel: parsed.channel,
+      deliveryProvider: delivery.provider,
       expiresInSec: 600,
       ...(exposeDevOtp ? { devCode: code } : {}),
     });
@@ -131,15 +210,7 @@ export function createAuthRouter() {
       .set({ consumedAt: new Date() })
       .where(eq(authChallenges.id, challenge.id));
 
-    const [existingUser] = await db
-      .select()
-      .from(users)
-      .where(
-        parsed.channel === "email"
-          ? eq(users.email, parsed.identifier)
-          : eq(users.phone, parsed.identifier)
-      )
-      .limit(1);
+    const existingUser = await findUserByIdentifier(db, parsed.channel, parsed.identifier);
 
     if (!existingUser) {
       const signupTicket = signSignupTicket(parsed.identifier, parsed.channel);
@@ -159,8 +230,18 @@ export function createAuthRouter() {
       );
     }
 
-    const token = await issueSession(db, existingUser.id, body.deviceLabel);
-    const circleId = await resolveUserCircleId(db, existingUser.id);
+    const existingRole = existingUser.role === "parent" ? "parent" : "family";
+    const [circleId, token] = await Promise.all([
+      ensureConsumerCircle(db, {
+        userId: existingUser.id,
+        fullName: existingUser.fullName,
+        role: existingRole,
+        city: existingUser.city || (existingRole === "parent" ? "Hyderabad" : "Singapore"),
+        parentNameHint: null,
+        parentCity: existingUser.city || "Hyderabad",
+      }),
+      issueSession(db, existingUser.id, body.deviceLabel),
+    ]);
 
     return c.json({
       ok: true,
@@ -184,6 +265,8 @@ export function createAuthRouter() {
         fullName?: string;
         role?: string;
         city?: string;
+        parentName?: string;
+        parentCity?: string;
         deviceLabel?: string;
       }>()
       .catch(() => ({
@@ -191,6 +274,8 @@ export function createAuthRouter() {
         fullName: "",
         role: "",
         city: "",
+        parentName: "",
+        parentCity: "",
         deviceLabel: undefined,
       }));
 
@@ -207,97 +292,82 @@ export function createAuthRouter() {
 
     const db = getDb();
     const city = (body.city || "").trim() || (role === "parent" ? "Hyderabad" : "Singapore");
+    const parentNameHint = (body.parentName || "").trim() || null;
+    const parentCity = (body.parentCity || "").trim() || (role === "parent" ? city : "Hyderabad");
 
-    const [createdUser] = await db
-      .insert(users)
-      .values({
-        fullName,
-        role,
-        phone: ticket.channel === "phone" ? ticket.identifier : null,
-        email: ticket.channel === "email" ? ticket.identifier : null,
-        city,
-        preferredLang: "en",
-      })
-      .returning();
+    let user = await findUserByIdentifier(db, ticket.channel, ticket.identifier);
+    let alreadyExisted = Boolean(user);
+    let existingDemoFhmId: number | null | undefined = undefined;
 
-    // Link new consumer user to a care circle (or seed/create a household circle)
-    const [existingDemoFhm] = await db
-      .select()
-      .from(users)
-      .where(eq(users.role, "fhm"))
-      .orderBy(asc(users.id))
-      .limit(1);
-
-    const [createdCircle] = await db
-      .insert(careCircles)
-      .values({
-        title: `${fullName.split(" ")[0]}'s Family Circle`,
-        planTier: "standard",
-        city: role === "parent" ? city : "Hyderabad",
-        primaryFhmId: existingDemoFhm?.id ?? null,
-      })
-      .returning();
-
-    await db.insert(circleMembers).values({
-      circleId: createdCircle.id,
-      userId: createdUser.id,
-      relationLabel: role === "parent" ? "Parent" : "Family",
-      isPrimaryContact: role === "family",
-    });
-
-    if (role === "parent") {
-      await db.insert(parentProfiles).values({
-        circleId: createdCircle.id,
-        userId: createdUser.id,
-        age: 70,
-        addressLine: city,
-        conditions: [],
-      });
-      await db.insert(parentConsents).values({
-        parentId: createdUser.id,
-        shareVitals: true,
-        shareMedicines: true,
-        shareCareNotes: true,
-        shareMood: false,
-        sharePhotos: true,
-      });
-    } else {
-      // Seed a placeholder parent profile linked to this new circle so the dashboard works cleanly
-      const [demoParent] = await db
-        .select()
-        .from(users)
-        .where(eq(users.role, "parent"))
-        .orderBy(asc(users.id))
-        .limit(1);
-      if (demoParent) {
-        await db
-          .insert(circleMembers)
-          .values({
-            circleId: createdCircle.id,
-            userId: demoParent.id,
-            relationLabel: "Mother",
-            isPrimaryContact: false,
-          })
-          .onConflictDoNothing();
+    if (!user) {
+      try {
+        const [[insertedUser], [demoFhm]] = await Promise.all([
+          db
+            .insert(users)
+            .values({
+              fullName,
+              role,
+              phone: ticket.channel === "phone" ? ticket.identifier : null,
+              email: ticket.channel === "email" ? ticket.identifier : null,
+              city,
+              preferredLang: "en",
+            })
+            .returning(),
+          db
+            .select({ id: users.id })
+            .from(users)
+            .where(eq(users.role, "fhm"))
+            .orderBy(asc(users.id))
+            .limit(1),
+        ]);
+        user = insertedUser;
+        existingDemoFhmId = demoFhm?.id ?? null;
+      } catch (err) {
+        if (!isUniqueViolation(err)) throw err;
+        user = await findUserByIdentifier(db, ticket.channel, ticket.identifier);
+        alreadyExisted = true;
       }
     }
 
-    const token = await issueSession(db, createdUser.id, body.deviceLabel);
+    if (!user) {
+      return c.json({ error: "Could not create account. Please try again." }, 500);
+    }
+
+    if (!CONSUMER_ROLES.has(user.role)) {
+      return c.json(
+        { error: "Staff accounts must sign in using the dedicated Staff app." },
+        403
+      );
+    }
+
+    const userRole = user.role === "parent" ? "parent" : "family";
+    const [circleId, token] = await Promise.all([
+      ensureConsumerCircle(db, {
+        userId: user.id,
+        fullName: user.fullName,
+        role: userRole,
+        city: user.city || city,
+        parentNameHint,
+        parentCity,
+        existingFhmId: existingDemoFhmId,
+      }),
+      issueSession(db, user.id, body.deviceLabel),
+    ]);
 
     return c.json(
       {
         ok: true,
         token,
-        circleId: createdCircle.id,
+        circleId,
         user: {
-          id: createdUser.id,
-          fullName: createdUser.fullName,
-          role: createdUser.role,
-          city: createdUser.city,
-          preferredLang: createdUser.preferredLang,
+          id: user.id,
+          fullName: user.fullName,
+          role: user.role,
+          city: user.city,
+          preferredLang: user.preferredLang,
         },
       },
-      201
+      alreadyExisted ? 200 : 201
     );
   });
 
