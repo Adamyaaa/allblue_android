@@ -240,6 +240,29 @@ class AllblueViewModelTest {
     }
 
     @Test
+    fun `opening invite link while signed in prompts before switching to invite flow`() {
+        val store = InMemorySessionStore()
+        val fakeApi = FakeAuthRemoteApi()
+        val vm = AllblueViewModel(
+            remoteApi = fakeApi,
+            sessionStore = store,
+            ioScope = CoroutineScope(Dispatchers.Unconfined)
+        )
+
+        vm.demoSignIn(AppRole.FAMILY_NRI)
+        assertTrue(vm.uiState.value.signedIn)
+
+        vm.handleDeepLinkInvite("https://allblue-android.onrender.com/invite?code=AB7K9M2P")
+        assertTrue(vm.uiState.value.signedIn)
+        assertEquals("AB7K9M2P", vm.uiState.value.pendingDeepLinkSwitchCode)
+
+        vm.confirmDeepLinkInviteSwitch()
+        assertFalse(vm.uiState.value.signedIn)
+        assertNull(vm.uiState.value.pendingDeepLinkSwitchCode)
+        assertEquals(AuthStep.PARENT_INVITE_REGISTER, vm.uiState.value.authStep)
+    }
+
+    @Test
     fun `expired stored token clears session back to identifier step`() {
         val store = InMemorySessionStore(initialToken = "stale-tok", initialRole = AppRole.PARENT_ELDER)
         val fakeApi = FakeAuthRemoteApi(failMeWithUnauthorized = true)

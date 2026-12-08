@@ -10,7 +10,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Favorite
@@ -19,6 +21,9 @@ import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Medication
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -26,6 +31,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -128,6 +134,48 @@ fun AllblueApp(
             error = state.inviteError,
             onRetry = viewModel::createParentInvite,
             onDismiss = { showInviteDialog = false }
+        )
+    }
+
+    val pendingSwitchCode = state.pendingDeepLinkSwitchCode
+    if (!pendingSwitchCode.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDeepLinkInviteSwitch,
+            containerColor = Color.White,
+            title = {
+                Text(
+                    text = copy.haveInviteTitle,
+                    fontWeight = FontWeight.Bold,
+                    color = AllblueInk
+                )
+            },
+            text = {
+                Text(
+                    text = "Open invite $pendingSwitchCode? This will sign out of your current session so you can register as Parent.",
+                    color = AllblueMuted
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showInviteDialog = false
+                        viewModel.confirmDeepLinkInviteSwitch()
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = AllbluePrimary),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(copy.continueLabel, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = viewModel::dismissDeepLinkInviteSwitch,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(copy.closeLabel, color = AllblueMuted)
+                }
+            }
         )
     }
 

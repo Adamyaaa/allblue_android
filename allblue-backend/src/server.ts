@@ -5,7 +5,7 @@ import { cors } from "hono/cors";
 import { getDb } from "./db/index.js";
 import { createAuthRouter } from "./routes/auth.js";
 import { createCircleRouter } from "./routes/circle.js";
-import { createInvitesRouter } from "./routes/invites.js";
+import { createInvitesRouter, createInviteWebRouter } from "./routes/invites.js";
 
 const app = new Hono();
 
@@ -22,6 +22,7 @@ app.get("/health", async (c) => {
   return c.json({ ok: true, service: "allblue-backend", db: "neon-connected" });
 });
 
+app.route("/", createInviteWebRouter());
 app.route("/api/auth", createAuthRouter());
 app.route("/api/invites", createInvitesRouter());
 app.route("/api", createCircleRouter());

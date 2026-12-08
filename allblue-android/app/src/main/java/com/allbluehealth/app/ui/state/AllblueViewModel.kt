@@ -71,6 +71,7 @@ data class AllblueUiState(
     val inviteError: String? = null,
     val inviteInputCode: String = "",
     val invitePreview: ParentInvitePreview? = null,
+    val pendingDeepLinkSwitchCode: String? = null,
     val familyBackStack: List<FamilyTab> = listOf(FamilyTab.HOME),
     val parentBackStack: List<ParentTab> = listOf(ParentTab.TODAY),
     val navDirection: Int = 1,
@@ -452,20 +453,41 @@ class AllblueViewModel @JvmOverloads constructor(
     fun handleDeepLinkInvite(rawUrlOrCode: String) {
         val extracted = extractInviteToken(rawUrlOrCode)
         if (extracted.isBlank()) return
-        // Leave already-signed-in real Neon sessions intact unless they signed out or are in offline demo
         val current = _uiState.value
-        if (current.signedIn && !current.authToken.isNullOrBlank()) return
+        if (current.signedIn && !current.authToken.isNullOrBlank()) {
+            _uiState.update { it.copy(pendingDeepLinkSwitchCode = extracted) }
+            return
+        }
 
         _uiState.update {
             it.copy(
                 signedIn = false,
                 authStep = AuthStep.PARENT_INVITE_CODE,
                 inviteInputCode = extracted,
+                pendingDeepLinkSwitchCode = null,
                 authError = null,
                 authNetworkError = false
             )
         }
         lookupInvite(extracted)
+    }
+
+    fun confirmDeepLinkInviteSwitch() {
+        val code = _uiState.value.pendingDeepLinkSwitchCode ?: return
+        signOut()
+        _uiState.update {
+            it.copy(
+                signedIn = false,
+                authStep = AuthStep.PARENT_INVITE_CODE,
+                inviteInputCode = code,
+                pendingDeepLinkSwitchCode = null
+            )
+        }
+        lookupInvite(code)
+    }
+
+    fun dismissDeepLinkInviteSwitch() {
+        _uiState.update { it.copy(pendingDeepLinkSwitchCode = null) }
     }
 
     fun lookupInvite(overrideCode: String? = null) {

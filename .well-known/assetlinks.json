@@ -5,7 +5,7 @@
       "namespace": "android_app",
       "package_name": "com.allbluehealth.app",
       "sha256_cert_fingerprints": [
-        "REPLACE_WITH_YOUR_RELEASE_KEYSTORE_SHA256_FINGERPRINT"
+        "62:0B:09:81:90:1F:B5:99:F2:E3:F7:81:75:6E:7E:88:4A:B3:3A:2F:34:E4:50:F4:97:94:A1:08:CB:B4:10:F9"
       ]
     }
   }

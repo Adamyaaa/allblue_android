@@ -18,6 +18,44 @@ import { issueSession } from "../lib/sessions.js";
 import { type AuthEnv, requireAuth } from "../middleware/auth.js";
 
 const INVITE_DAYS = 7;
+const DEFAULT_DEBUG_SHA256 =
+  "62:0B:09:81:90:1F:B5:99:F2:E3:F7:81:75:6E:7E:88:4A:B3:3A:2F:34:E4:50:F4:97:94:A1:08:CB:B4:10:F9";
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function getInviteWebBaseUrl(): string {
+  return (process.env.INVITE_WEB_BASE_URL || "https://allblue-android.onrender.com")
+    .trim()
+    .replace(/\/+$/, "");
+}
+
+async function lookupInvitePreviewByCode(db: ReturnType<typeof getDb>, code: string) {
+  const [row] = await db
+    .select({
+      inviteId: parentInvites.id,
+      inviteCode: parentInvites.inviteCode,
+      parentNameHint: parentInvites.parentNameHint,
+      parentCityHint: parentInvites.parentCityHint,
+      expiresAt: parentInvites.expiresAt,
+      acceptedAt: parentInvites.acceptedAt,
+      circleTitle: careCircles.title,
+      circleCity: careCircles.city,
+      familyName: users.fullName,
+    })
+    .from(parentInvites)
+    .innerJoin(careCircles, eq(parentInvites.circleId, careCircles.id))
+    .innerJoin(users, eq(parentInvites.createdByUserId, users.id))
+    .where(eq(parentInvites.inviteCode, code))
+    .limit(1);
+  return row ?? null;
+}
 
 export function createInvitesRouter() {
   const app = new Hono<AuthEnv>();
@@ -65,7 +103,7 @@ export function createInvitesRouter() {
       expiresAt,
     });
 
-    const shareUrl = `https://allbluehealth.com/invite?code=${code}`;
+    const shareUrl = `${getInviteWebBaseUrl()}/invite?code=${code}`;
     const appUrl = `allblue://invite?code=${code}`;
 
     return c.json(
@@ -91,23 +129,7 @@ export function createInvitesRouter() {
     }
 
     const db = getDb();
-    const [row] = await db
-      .select({
-        inviteId: parentInvites.id,
-        inviteCode: parentInvites.inviteCode,
-        parentNameHint: parentInvites.parentNameHint,
-        parentCityHint: parentInvites.parentCityHint,
-        expiresAt: parentInvites.expiresAt,
-        acceptedAt: parentInvites.acceptedAt,
-        circleTitle: careCircles.title,
-        circleCity: careCircles.city,
-        familyName: users.fullName,
-      })
-      .from(parentInvites)
-      .innerJoin(careCircles, eq(parentInvites.circleId, careCircles.id))
-      .innerJoin(users, eq(parentInvites.createdByUserId, users.id))
-      .where(eq(parentInvites.inviteCode, code))
-      .limit(1);
+    const row = await lookupInvitePreviewByCode(db, code);
 
     if (!row) {
       return c.json({ error: "Invite link not found." }, 404);
@@ -273,6 +295,87 @@ export function createInvitesRouter() {
       },
       201
     );
+  });
+
+  return app;
+}
+
+export function createInviteWebRouter() {
+  const app = new Hono();
+
+  app.get("/.well-known/assetlinks.json", (c) => {
+    const extraFingerprints = (process.env.ANDROID_CERT_SHA256 || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const fingerprints = Array.from(new Set([DEFAULT_DEBUG_SHA256, ...extraFingerprints]));
+    return c.json([
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: {
+          namespace: "android_app",
+          package_name: "com.allbluehealth.app",
+          sha256_cert_fingerprints: fingerprints,
+        },
+      },
+    ]);
+  });
+
+  app.get("/invite", async (c) => {
+    const rawCode = c.req.query("code") || "";
+    const code = normalizeInviteCode(rawCode);
+    const db = getDb();
+    const row = code ? await lookupInvitePreviewByCode(db, code) : null;
+
+    const valid = Boolean(row && !row.acceptedAt && row.expiresAt > new Date());
+    const statusText = !code
+      ? "Ask your family member to share their 8-character invite code."
+      : !row
+        ? "This invite link was not found."
+        : row.acceptedAt
+          ? "This invite link has already been used."
+          : row.expiresAt <= new Date()
+            ? "This invite link has expired. Ask your family to share a new one."
+            : `${row.familyName} invited you to join ${row.circleTitle} as Parent.`;
+
+    const displayCode = row?.inviteCode || code || "—";
+    const appDeepLink =
+      displayCode !== "—" ? `allblue://invite?code=${encodeURIComponent(displayCode)}` : "allblue://invite";
+
+    return c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Join your family on allblue</title>
+    <style>
+      body{margin:0;min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:linear-gradient(180deg,#eef4fc 0%,#f7f9fc 60%);color:#0e2a4a;display:flex;align-items:center;justify-content:center;padding:20px}
+      .card{width:100%;max-width:440px;background:#fff;border:1px solid #e1e8f3;border-radius:24px;padding:28px 24px;box-shadow:0 12px 32px rgba(14,42,74,.08)}
+      .brand{font-size:22px;font-weight:800;letter-spacing:-.02em;color:#0e2a4a;margin-bottom:14px}
+      h1{font-size:24px;line-height:1.25;margin:0 0 10px}
+      p{font-size:16px;line-height:1.5;color:#4a5b7a;margin:0 0 20px}
+      .code-box{background:#eef4fc;border:1px solid #e1e8f3;border-radius:16px;padding:16px;text-align:center;margin-bottom:18px}
+      .code-label{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#4a5b7a;margin-bottom:6px}
+      .code-value{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:26px;font-weight:700;letter-spacing:4px;color:#0e2a4a}
+      .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;border-radius:999px;font-size:16px;font-weight:600;text-decoration:none;cursor:pointer;border:none;margin-bottom:10px;box-sizing:border-box}
+      .btn-primary{background:#1a6bbf;color:#fff}
+      .btn-secondary{background:#fff;color:#0e2a4a;border:1px solid #e1e8f3}
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">allblue</div>
+      <h1>${valid ? "Join your family care circle" : "Family Invite Link"}</h1>
+      <p>${escapeHtml(statusText)}</p>
+      <div class="code-box">
+        <div class="code-label">Parent invite code</div>
+        <div class="code-value" id="codeVal">${escapeHtml(displayCode)}</div>
+      </div>
+      <a class="btn btn-primary" href="${escapeHtml(appDeepLink)}">Open in allblue app</a>
+      <button class="btn btn-secondary" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${escapeHtml(displayCode)}').then(()=>{this.textContent='Copied!';this.style.color='#1f7a4d'})">Copy invite code</button>
+    </main>
+  </body>
+</html>`);
   });
 
   return app;
