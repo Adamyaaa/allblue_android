@@ -29,6 +29,8 @@ import com.allbluehealth.app.model.LabReport
 import com.allbluehealth.app.model.MedDoseItem
 import com.allbluehealth.app.model.Medication
 import com.allbluehealth.app.model.ParentConsent
+import com.allbluehealth.app.model.ParentInviteCreated
+import com.allbluehealth.app.model.ParentInvitePreview
 import com.allbluehealth.app.model.SyncMode
 import com.allbluehealth.app.model.VisitStatus
 import com.allbluehealth.app.model.VitalReading
@@ -52,13 +54,23 @@ data class AllblueUiState(
     val authStep: AuthStep = AuthStep.IDENTIFIER,
     val authToken: String? = null,
     val authIdentifier: String = "",
+    val authPhoneInput: String = "",
+    val authEmailInput: String = "",
     val authChannel: String = "phone",
     val devOtpHint: String? = null,
+    val otpDeliveryProvider: String? = null,
     val signupTicket: String? = null,
     val authBusy: Boolean = false,
     val authError: String? = null,
     val authNetworkError: Boolean = false,
     val userDisplayName: String? = null,
+    val parentJoined: Boolean = true,
+    val showOnboardingInvitePrompt: Boolean = false,
+    val activeInvite: ParentInviteCreated? = null,
+    val inviteBusy: Boolean = false,
+    val inviteError: String? = null,
+    val inviteInputCode: String = "",
+    val invitePreview: ParentInvitePreview? = null,
     val familyBackStack: List<FamilyTab> = listOf(FamilyTab.HOME),
     val parentBackStack: List<ParentTab> = listOf(ParentTab.TODAY),
     val navDirection: Int = 1,
@@ -239,7 +251,34 @@ class AllblueViewModel @JvmOverloads constructor(
         }
     }
 
+    fun updateAuthPhone(value: String) {
+        _uiState.update { state ->
+            val clearEmail = value.isNotEmpty()
+            state.copy(
+                authPhoneInput = value,
+                authEmailInput = if (clearEmail) "" else state.authEmailInput,
+                authIdentifier = if (value.isNotBlank()) value else state.authEmailInput,
+                authError = null,
+                authNetworkError = false
+            )
+        }
+    }
+
+    fun updateAuthEmail(value: String) {
+        _uiState.update { state ->
+            val clearPhone = value.isNotEmpty()
+            state.copy(
+                authEmailInput = value,
+                authPhoneInput = if (clearPhone) "" else state.authPhoneInput,
+                authIdentifier = if (value.isNotBlank()) value else state.authPhoneInput,
+                authError = null,
+                authNetworkError = false
+            )
+        }
+    }
+
     fun requestOtp() {
+        if (_uiState.value.authBusy) return
         val identifier = _uiState.value.authIdentifier.trim()
         if (identifier.isEmpty()) {
             _uiState.update { it.copy(authError = "Enter your phone number or email address.") }
@@ -259,6 +298,7 @@ class AllblueViewModel @JvmOverloads constructor(
                         authIdentifier = res.identifier,
                         authChannel = res.channel,
                         devOtpHint = res.devCode,
+                        otpDeliveryProvider = res.deliveryProvider,
                         authBusy = false,
                         authError = null,
                         authNetworkError = false
@@ -273,6 +313,7 @@ class AllblueViewModel @JvmOverloads constructor(
     }
 
     fun verifyOtp(code: String) {
+        if (_uiState.value.authBusy) return
         val cleanCode = code.trim()
         if (cleanCode.length != 6 || cleanCode.any { !it.isDigit() }) {
             _uiState.update { it.copy(authError = "Enter the 6-digit verification code.") }
@@ -290,7 +331,7 @@ class AllblueViewModel @JvmOverloads constructor(
                 if (res.needsProfile) {
                     _uiState.update {
                         it.copy(
-                            authStep = AuthStep.SIGNUP_PROFILE,
+                            authStep = AuthStep.FAMILY_REGISTER,
                             signupTicket = res.signupTicket,
                             authChannel = res.channel ?: it.authChannel,
                             authBusy = false,
@@ -313,7 +354,14 @@ class AllblueViewModel @JvmOverloads constructor(
         }
     }
 
-    fun completeSignup(fullName: String, role: AppRole, city: String = "") {
+    fun completeSignup(
+        fullName: String,
+        role: AppRole,
+        city: String = "",
+        parentName: String = "",
+        parentCity: String = ""
+    ) {
+        if (_uiState.value.authBusy) return
         val trimmedName = fullName.trim()
         val ticket = _uiState.value.signupTicket
         if (trimmedName.isEmpty()) {
@@ -336,7 +384,153 @@ class AllblueViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(authBusy = true, authError = null, authNetworkError = false) }
         scope.launch {
             try {
-                val session = api.completeSignup(ticket, trimmedName, role, city.trim())
+                val session = api.completeSignup(
+                    signupTicket = ticket,
+                    fullName = trimmedName,
+                    role = role,
+                    city = city.trim(),
+                    parentName = parentName.trim(),
+                    parentCity = parentCity.trim()
+                )
+                applyAuthenticatedSession(session, loadCircle = true)
+                if (role == AppRole.FAMILY_NRI) {
+                    _uiState.update {
+                        it.copy(
+                            parentJoined = false,
+                            showOnboardingInvitePrompt = true,
+                            parentName = parentName.trim().ifBlank { "Your Parent" },
+                            parentCity = parentCity.trim().ifBlank { it.parentCity }
+                        )
+                    }
+                    createParentInvite()
+                }
+            } catch (e: ApiHttpException) {
+                _uiState.update { it.copy(authBusy = false, authError = e.message) }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(authBusy = false, authNetworkError = true) }
+            }
+        }
+    }
+
+    fun dismissOnboardingInvitePrompt() {
+        _uiState.update { it.copy(showOnboardingInvitePrompt = false) }
+    }
+
+    fun completeFamilySignup(
+        fullName: String,
+        city: String,
+        parentName: String,
+        parentCity: String
+    ) {
+        completeSignup(
+            fullName = fullName,
+            role = AppRole.FAMILY_NRI,
+            city = city,
+            parentName = parentName,
+            parentCity = parentCity
+        )
+    }
+
+    fun openInviteJoin() {
+        _uiState.update {
+            it.copy(
+                signedIn = false,
+                authStep = AuthStep.PARENT_INVITE_CODE,
+                authError = null,
+                authNetworkError = false,
+                authBusy = false
+            )
+        }
+    }
+
+    fun updateInviteInputCode(value: String) {
+        _uiState.update {
+            it.copy(inviteInputCode = value, authError = null, authNetworkError = false)
+        }
+    }
+
+    fun handleDeepLinkInvite(rawUrlOrCode: String) {
+        val extracted = extractInviteToken(rawUrlOrCode)
+        if (extracted.isBlank()) return
+        // Leave already-signed-in real Neon sessions intact unless they signed out or are in offline demo
+        val current = _uiState.value
+        if (current.signedIn && !current.authToken.isNullOrBlank()) return
+
+        _uiState.update {
+            it.copy(
+                signedIn = false,
+                authStep = AuthStep.PARENT_INVITE_CODE,
+                inviteInputCode = extracted,
+                authError = null,
+                authNetworkError = false
+            )
+        }
+        lookupInvite(extracted)
+    }
+
+    fun lookupInvite(overrideCode: String? = null) {
+        val code = (overrideCode ?: _uiState.value.inviteInputCode).trim()
+        if (code.isEmpty()) {
+            _uiState.update { it.copy(authError = "Paste your family invite link or enter the code.") }
+            return
+        }
+        val api = remoteApi ?: run {
+            _uiState.update { it.copy(authNetworkError = true) }
+            return
+        }
+        val cleaned = extractInviteToken(code)
+        _uiState.update { it.copy(authBusy = true, authError = null, authNetworkError = false) }
+        scope.launch {
+            try {
+                val preview = api.previewParentInvite(cleaned)
+                _uiState.update {
+                    it.copy(
+                        authStep = AuthStep.PARENT_INVITE_REGISTER,
+                        inviteInputCode = preview.code,
+                        invitePreview = preview,
+                        authBusy = false,
+                        authError = null,
+                        authNetworkError = false
+                    )
+                }
+            } catch (e: ApiHttpException) {
+                _uiState.update { it.copy(authBusy = false, authError = e.message) }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(authBusy = false, authNetworkError = true) }
+            }
+        }
+    }
+
+    fun acceptParentInvite(fullName: String, city: String, phone: String) {
+        if (_uiState.value.authBusy) return
+        val code = _uiState.value.inviteInputCode.trim()
+        val trimmedName = fullName.trim()
+        if (trimmedName.isEmpty()) {
+            _uiState.update { it.copy(authError = "Please enter your name.") }
+            return
+        }
+        if (code.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    authStep = AuthStep.PARENT_INVITE_CODE,
+                    authError = "Invite code missing. Paste the link again."
+                )
+            }
+            return
+        }
+        val api = remoteApi ?: run {
+            _uiState.update { it.copy(authNetworkError = true) }
+            return
+        }
+        _uiState.update { it.copy(authBusy = true, authError = null, authNetworkError = false) }
+        scope.launch {
+            try {
+                val session = api.acceptParentInvite(
+                    code = code,
+                    fullName = trimmedName,
+                    city = city.trim(),
+                    phone = phone.trim()
+                )
                 applyAuthenticatedSession(session, loadCircle = true)
             } catch (e: ApiHttpException) {
                 _uiState.update { it.copy(authBusy = false, authError = e.message) }
@@ -344,6 +538,46 @@ class AllblueViewModel @JvmOverloads constructor(
                 _uiState.update { it.copy(authBusy = false, authNetworkError = true) }
             }
         }
+    }
+
+    fun createParentInvite() {
+        val api = remoteApi ?: return
+        if (_uiState.value.authToken.isNullOrBlank()) {
+            _uiState.update { it.copy(inviteError = "Sign in with a live family account to create a parent invite link.") }
+            return
+        }
+        _uiState.update { it.copy(inviteBusy = true, inviteError = null) }
+        scope.launch {
+            try {
+                val hintName = _uiState.value.parentName.takeIf { it.isNotBlank() && it != "Your Parent" } ?: ""
+                val hintCity = _uiState.value.parentCity
+                val created = api.createParentInvite(parentName = hintName, parentCity = hintCity)
+                _uiState.update {
+                    it.copy(
+                        inviteBusy = false,
+                        activeInvite = created,
+                        inviteError = null
+                    )
+                }
+            } catch (e: UnauthorizedException) {
+                clearStoredAuth(e.message)
+            } catch (e: ApiHttpException) {
+                _uiState.update { it.copy(inviteBusy = false, inviteError = e.message) }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(inviteBusy = false, inviteError = "Could not reach backend server to create invite link.") }
+            }
+        }
+    }
+
+    private fun extractInviteToken(raw: String): String {
+        val trimmed = raw.trim()
+        val match = Regex("[?&]code=([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE).find(trimmed)
+        if (match != null) return match.groupValues[1].uppercase()
+        if (trimmed.contains("/invite/", ignoreCase = true)) {
+            val tail = trimmed.substringAfterLast("/").substringBefore("?").trim()
+            if (tail.isNotBlank()) return tail.uppercase()
+        }
+        return trimmed.replace(Regex("[^A-Za-z0-9]"), "").uppercase()
     }
 
     fun demoSignIn(role: AppRole) {
@@ -370,7 +604,7 @@ class AllblueViewModel @JvmOverloads constructor(
         val current = _uiState.value
         if (current.signedIn) return false
         return when (current.authStep) {
-            AuthStep.SIGNUP_PROFILE -> {
+            AuthStep.FAMILY_REGISTER -> {
                 _uiState.update {
                     it.copy(
                         authStep = AuthStep.OTP,
@@ -381,7 +615,18 @@ class AllblueViewModel @JvmOverloads constructor(
                 }
                 true
             }
-            AuthStep.OTP -> {
+            AuthStep.PARENT_INVITE_REGISTER -> {
+                _uiState.update {
+                    it.copy(
+                        authStep = AuthStep.PARENT_INVITE_CODE,
+                        authError = null,
+                        authNetworkError = false,
+                        authBusy = false
+                    )
+                }
+                true
+            }
+            AuthStep.PARENT_INVITE_CODE, AuthStep.OTP -> {
                 _uiState.update {
                     it.copy(
                         authStep = AuthStep.IDENTIFIER,
@@ -417,6 +662,7 @@ class AllblueViewModel @JvmOverloads constructor(
                         fhmName = payload.fhmName,
                         fhmPhone = payload.fhmPhone,
                         fhmRole = payload.fhmRole,
+                        parentJoined = payload.parentJoined,
                         consent = payload.consent,
                         medications = payload.medications,
                         takenDoseKeys = payload.takenDoseKeys,

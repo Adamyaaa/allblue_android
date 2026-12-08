@@ -62,6 +62,7 @@ fun FamilyHomeScreen(
     onOpenHealth: () -> Unit,
     onOpenMeds: () -> Unit,
     onOpenVisits: () -> Unit,
+    onInviteParent: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val copy = AppCopy.forLanguage(state.language)
@@ -116,11 +117,59 @@ fun FamilyHomeScreen(
                     }
                 }
                 StatusPill(
-                    text = "Steady",
-                    backgroundColor = AllblueOkSoft,
-                    textColor = AllblueOk,
-                    leadingDot = { LivePulseDot(color = AllblueOk, size = 7.dp) }
+                    text = if (state.parentJoined) "Steady" else "Invite pending",
+                    backgroundColor = if (state.parentJoined) AllblueOkSoft else AllblueIce,
+                    textColor = if (state.parentJoined) AllblueOk else AllbluePrimary,
+                    leadingDot = {
+                        LivePulseDot(
+                            color = if (state.parentJoined) AllblueOk else AllbluePrimary,
+                            size = 7.dp
+                        )
+                    }
                 )
+            }
+        }
+
+        if (!state.authToken.isNullOrBlank()) {
+            AllblueCard(
+                modifier = Modifier.softIn(index = 0),
+                containerColor = if (state.parentJoined) Color.White else AllblueWash,
+                onClick = onInviteParent
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = copy.inviteParentTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AllblueInk
+                        )
+                        Text(
+                            text = if (state.parentJoined) copy.inviteParentSub else copy.waitingParentHint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AllblueMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Button(
+                        onClick = onInviteParent,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = AllbluePrimary),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = copy.shareInviteLinkLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
 

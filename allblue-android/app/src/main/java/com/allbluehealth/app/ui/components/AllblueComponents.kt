@@ -1,5 +1,7 @@
 package com.allbluehealth.app.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -32,16 +34,21 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +71,7 @@ import com.allbluehealth.app.data.LocalizedCopy
 import com.allbluehealth.app.model.AppLanguage
 import com.allbluehealth.app.model.ConsentKind
 import com.allbluehealth.app.model.ParentConsent
+import com.allbluehealth.app.model.ParentInviteCreated
 import com.allbluehealth.app.model.SyncMode
 import com.allbluehealth.app.ui.motion.springPressScale
 import com.allbluehealth.app.ui.theme.AllblueBorder
@@ -432,6 +440,166 @@ fun PrivacyConsentDialog(
             }
         }
     )
+}
+
+@Composable
+fun InviteParentDialog(
+    copy: LocalizedCopy,
+    invite: ParentInviteCreated?,
+    busy: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var copied by remember(invite?.code) { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = AllblueCard,
+        title = {
+            Text(
+                text = copy.inviteParentTitle,
+                fontFamily = AllblueDisplayFamily,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = AllblueInk
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = copy.inviteParentSub,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllblueMuted
+                )
+
+                when {
+                    busy -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 3.dp,
+                                color = AllbluePrimary
+                            )
+                        }
+                    }
+
+                    !error.isNullOrBlank() -> {
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFC81E3A),
+                            fontWeight = FontWeight.Medium
+                        )
+                        OutlinedButton(
+                            onClick = onRetry,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(copy.syncRetryLabel, color = AllbluePrimary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    invite != null -> {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = AllblueIce,
+                            border = BorderStroke(1.dp, AllblueBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = invite.code,
+                                    fontFamily = AllblueMonoFamily,
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = AllblueInk
+                                )
+                                Text(
+                                    text = invite.shareUrl,
+                                    fontFamily = AllblueMonoFamily,
+                                    fontSize = 12.sp,
+                                    color = AllbluePrimary
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = { shareInviteLink(context, invite) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = AllbluePrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                        ) {
+                            Text(copy.shareInviteLinkLabel, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                copyTextToClipboard(context, "allblue invite", invite.shareUrl)
+                                copied = true
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, AllblueBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = if (copied) copy.copiedLabel else copy.copyLinkLabel,
+                                color = if (copied) AllblueOk else AllblueInk,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                shape = CircleShape,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AllblueInk)
+            ) {
+                Text(copy.closeLabel)
+            }
+        }
+    )
+}
+
+private fun shareInviteLink(context: Context, invite: ParentInviteCreated) {
+    val message = buildString {
+        append("Join ")
+        append(invite.circleTitle.ifBlank { "our family care circle" })
+        append(" as Parent on allblue:\n")
+        append(invite.shareUrl)
+        append("\n\nOr open the allblue app and enter code: ")
+        append(invite.code)
+    }
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Join allblue as Parent")
+        putExtra(Intent.EXTRA_TEXT, message)
+    }
+    context.startActivity(Intent.createChooser(intent, "Share parent invite link"))
+}
+
+private fun copyTextToClipboard(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
 fun openUrl(context: Context, url: String) {

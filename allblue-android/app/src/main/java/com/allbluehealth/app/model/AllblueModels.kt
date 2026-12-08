@@ -149,8 +149,28 @@ enum class SyncMode {
 enum class AuthStep {
     IDENTIFIER,
     OTP,
-    SIGNUP_PROFILE
+    FAMILY_REGISTER,
+    PARENT_INVITE_CODE,
+    PARENT_INVITE_REGISTER
 }
+
+data class ParentInviteCreated(
+    val code: String,
+    val shareUrl: String,
+    val appUrl: String,
+    val circleTitle: String,
+    val familyName: String,
+    val parentNameHint: String?,
+    val parentCityHint: String?
+)
+
+data class ParentInvitePreview(
+    val code: String,
+    val circleTitle: String,
+    val familyName: String,
+    val parentNameHint: String?,
+    val parentCityHint: String?
+)
 
 data class AuthUserSummary(
     val id: Long,
@@ -163,7 +183,8 @@ data class AuthUserSummary(
 data class OtpChallengeResult(
     val identifier: String,
     val channel: String,
-    val devCode: String?
+    val devCode: String?,
+    val deliveryProvider: String? = null
 )
 
 data class VerifyOtpResult(

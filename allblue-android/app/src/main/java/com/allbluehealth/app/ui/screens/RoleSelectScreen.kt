@@ -32,6 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.allbluehealth.app.data.AllblueFixtures
@@ -93,10 +97,15 @@ import com.allbluehealth.app.ui.theme.AllblueWash
 fun RoleSelectScreen(
     state: AllblueUiState,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onUpdateIdentifier: (String) -> Unit,
+    onUpdatePhone: (String) -> Unit,
+    onUpdateEmail: (String) -> Unit,
     onRequestOtp: () -> Unit,
     onVerifyOtp: (String) -> Unit,
-    onCompleteSignup: (fullName: String, role: AppRole, city: String) -> Unit,
+    onCompleteFamilySignup: (fullName: String, city: String, parentName: String, parentCity: String) -> Unit,
+    onOpenInviteJoin: () -> Unit,
+    onUpdateInviteCode: (String) -> Unit,
+    onLookupInvite: () -> Unit,
+    onAcceptParentInvite: (fullName: String, city: String, phone: String) -> Unit,
     onStepBackAuth: () -> Unit,
     onDemoSignIn: (AppRole) -> Unit,
     modifier: Modifier = Modifier
@@ -108,7 +117,8 @@ fun RoleSelectScreen(
     var otpCode by rememberSaveable { mutableStateOf("") }
     var signupName by rememberSaveable { mutableStateOf("") }
     var signupCity by rememberSaveable { mutableStateOf("") }
-    var signupRole by rememberSaveable { mutableStateOf(AppRole.FAMILY_NRI) }
+    var signupParentName by rememberSaveable { mutableStateOf("") }
+    var signupParentCity by rememberSaveable { mutableStateOf("") }
 
     Box(
         modifier = modifier
@@ -187,17 +197,76 @@ fun RoleSelectScreen(
                 onSignupNameChange = { signupName = it },
                 signupCity = signupCity,
                 onSignupCityChange = { signupCity = it },
-                signupRole = signupRole,
-                onSignupRoleChange = { signupRole = it },
-                onUpdateIdentifier = onUpdateIdentifier,
+                signupParentName = signupParentName,
+                onSignupParentNameChange = { signupParentName = it },
+                signupParentCity = signupParentCity,
+                onSignupParentCityChange = { signupParentCity = it },
+                onUpdatePhone = onUpdatePhone,
+                onUpdateEmail = onUpdateEmail,
                 onRequestOtp = {
                     otpCode = ""
                     onRequestOtp()
                 },
                 onVerifyOtp = { onVerifyOtp(otpCode) },
-                onCompleteSignup = { onCompleteSignup(signupName, signupRole, signupCity) },
+                onCompleteFamilySignup = {
+                    onCompleteFamilySignup(signupName, signupCity, signupParentName, signupParentCity)
+                },
+                onUpdateInviteCode = onUpdateInviteCode,
+                onLookupInvite = onLookupInvite,
+                onAcceptParentInvite = onAcceptParentInvite,
                 onStepBackAuth = onStepBackAuth
             )
+
+            if (state.authStep == AuthStep.IDENTIFIER) {
+                AllblueCard(
+                    modifier = Modifier.softIn(3),
+                    containerColor = AllblueWash,
+                    borderColor = AllbluePrimary.copy(alpha = 0.25f),
+                    shadowElevation = 1.dp,
+                    onClick = if (!state.authBusy) onOpenInviteJoin else null
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White,
+                            border = BorderStroke(1.dp, AllblueBorder),
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    tint = AllbluePrimary
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = copy.haveInviteTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AllblueInk
+                            )
+                            Text(
+                                text = copy.haveInviteSub,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = AllblueMuted
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = AllbluePrimary
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier
@@ -272,12 +341,18 @@ private fun AuthCard(
     onSignupNameChange: (String) -> Unit,
     signupCity: String,
     onSignupCityChange: (String) -> Unit,
-    signupRole: AppRole,
-    onSignupRoleChange: (AppRole) -> Unit,
-    onUpdateIdentifier: (String) -> Unit,
+    signupParentName: String,
+    onSignupParentNameChange: (String) -> Unit,
+    signupParentCity: String,
+    onSignupParentCityChange: (String) -> Unit,
+    onUpdatePhone: (String) -> Unit,
+    onUpdateEmail: (String) -> Unit,
     onRequestOtp: () -> Unit,
     onVerifyOtp: () -> Unit,
-    onCompleteSignup: () -> Unit,
+    onCompleteFamilySignup: () -> Unit,
+    onUpdateInviteCode: (String) -> Unit,
+    onLookupInvite: () -> Unit,
+    onAcceptParentInvite: (fullName: String, city: String, phone: String) -> Unit,
     onStepBackAuth: () -> Unit
 ) {
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -323,10 +398,89 @@ private fun AuthCard(
                         )
 
                         OutlinedTextField(
-                            value = state.authIdentifier,
-                            onValueChange = onUpdateIdentifier,
-                            label = { Text(copy.phoneOrEmailLabel) },
-                            placeholder = { Text(copy.phoneOrEmailHint, color = AllblueMuted) },
+                            value = state.authPhoneInput,
+                            onValueChange = onUpdatePhone,
+                            label = {
+                                Text(
+                                    text = copy.phoneLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            placeholder = {
+                                Text(
+                                    text = copy.phoneHint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = AllblueMuted.copy(alpha = 0.72f)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Phone,
+                                    contentDescription = null,
+                                    tint = AllblueMuted
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !state.authBusy,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Phone,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { onRequestOtp() }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = AllblueBorder)
+                            Surface(
+                                shape = CircleShape,
+                                color = AllblueGround,
+                                border = BorderStroke(1.dp, AllblueBorder)
+                            ) {
+                                Text(
+                                    text = copy.orLabel.uppercase(),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AllblueMuted,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = AllblueBorder)
+                        }
+
+                        OutlinedTextField(
+                            value = state.authEmailInput,
+                            onValueChange = onUpdateEmail,
+                            label = {
+                                Text(
+                                    text = copy.emailLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            placeholder = {
+                                Text(
+                                    text = copy.emailHint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = AllblueMuted.copy(alpha = 0.72f)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Email,
+                                    contentDescription = null,
+                                    tint = AllblueMuted
+                                )
+                            },
                             singleLine = true,
                             enabled = !state.authBusy,
                             shape = RoundedCornerShape(16.dp),
@@ -428,6 +582,21 @@ private fun AuthCard(
                                     )
                                 }
                             }
+                        } else if (!state.otpDeliveryProvider.isNullOrBlank() && state.otpDeliveryProvider != "dev") {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = AllblueWash,
+                                border = BorderStroke(1.dp, AllblueBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (state.authChannel == "email") copy.otpSentEmailHint else copy.otpSentSmsHint,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = AllblueInk,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
                         }
 
                         OutlinedTextField(
@@ -467,25 +636,8 @@ private fun AuthCard(
                         )
                     }
 
-                    AuthStep.SIGNUP_PROFILE -> {
-                        TextButton(
-                            onClick = onStepBackAuth,
-                            enabled = !state.authBusy,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = copy.backLabel,
-                                tint = AllbluePrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = copy.backLabel,
-                                color = AllbluePrimary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                    AuthStep.FAMILY_REGISTER -> {
+                        AuthBackButton(label = copy.backLabel, enabled = !state.authBusy, onClick = onStepBackAuth)
 
                         Text(
                             text = copy.createProfileTitle,
@@ -496,7 +648,7 @@ private fun AuthCard(
                         OutlinedTextField(
                             value = signupName,
                             onValueChange = onSignupNameChange,
-                            label = { Text(copy.fullNameLabel) },
+                            label = { Text(copy.fullNameLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             enabled = !state.authBusy,
                             shape = RoundedCornerShape(16.dp),
@@ -511,7 +663,37 @@ private fun AuthCard(
                         OutlinedTextField(
                             value = signupCity,
                             onValueChange = onSignupCityChange,
-                            label = { Text(copy.cityLabel) },
+                            label = { Text(copy.cityLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            enabled = !state.authBusy,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Next
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = signupParentName,
+                            onValueChange = onSignupParentNameChange,
+                            label = { Text(copy.parentNameLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            enabled = !state.authBusy,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Next
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = signupParentCity,
+                            onValueChange = onSignupParentCityChange,
+                            label = { Text(copy.parentCityLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             singleLine = true,
                             enabled = !state.authBusy,
                             shape = RoundedCornerShape(16.dp),
@@ -520,26 +702,11 @@ private fun AuthCard(
                                 capitalization = KeyboardCapitalization.Words,
                                 imeAction = ImeAction.Done
                             ),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (signupName.isNotBlank()) onCompleteFamilySignup()
+                            }),
                             modifier = Modifier.fillMaxWidth()
                         )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            SignupRoleChip(
-                                label = copy.forYouTitle,
-                                selected = signupRole == AppRole.FAMILY_NRI,
-                                onClick = { onSignupRoleChange(AppRole.FAMILY_NRI) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            SignupRoleChip(
-                                label = copy.forThemTitle,
-                                selected = signupRole == AppRole.PARENT_ELDER,
-                                onClick = { onSignupRoleChange(AppRole.PARENT_ELDER) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
 
                         AuthErrorBanner(
                             errorText = state.authError,
@@ -551,7 +718,179 @@ private fun AuthCard(
                             label = copy.createAccountLabel,
                             busy = state.authBusy,
                             enabled = signupName.isNotBlank() && !state.authBusy,
-                            onClick = onCompleteSignup
+                            onClick = onCompleteFamilySignup
+                        )
+                    }
+
+                    AuthStep.PARENT_INVITE_CODE -> {
+                        AuthBackButton(label = copy.backLabel, enabled = !state.authBusy, onClick = onStepBackAuth)
+
+                        Text(
+                            text = copy.haveInviteTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = AllblueInk
+                        )
+
+                        Text(
+                            text = copy.haveInviteSub,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AllblueMuted
+                        )
+
+                        OutlinedTextField(
+                            value = state.inviteInputCode,
+                            onValueChange = onUpdateInviteCode,
+                            label = { Text(copy.enterInviteCodeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = {
+                                Text(
+                                    text = copy.enterInviteCodeHint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = AllblueMuted.copy(alpha = 0.72f)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    tint = AllblueMuted
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !state.authBusy,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { onLookupInvite() }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        AuthErrorBanner(
+                            errorText = state.authError,
+                            networkError = state.authNetworkError,
+                            copy = copy
+                        )
+
+                        PrimaryAuthButton(
+                            label = copy.continueLabel,
+                            busy = state.authBusy,
+                            enabled = state.inviteInputCode.isNotBlank() && !state.authBusy,
+                            onClick = onLookupInvite
+                        )
+                    }
+
+                    AuthStep.PARENT_INVITE_REGISTER -> {
+                        val preview = state.invitePreview
+                        var parentName by rememberSaveable(preview?.code) {
+                            mutableStateOf(preview?.parentNameHint.orEmpty())
+                        }
+                        var parentCity by rememberSaveable(preview?.code) {
+                            mutableStateOf(preview?.parentCityHint.orEmpty())
+                        }
+                        var parentPhone by rememberSaveable(preview?.code) { mutableStateOf("") }
+
+                        AuthBackButton(label = copy.backLabel, enabled = !state.authBusy, onClick = onStepBackAuth)
+
+                        if (preview != null) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = AllblueWash,
+                                border = BorderStroke(1.dp, AllbluePrimary.copy(alpha = 0.3f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${copy.invitedByLabel} ${preview.familyName}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AllbluePrimary
+                                    )
+                                    Text(
+                                        text = "${preview.circleTitle} · ${copy.forThemTitle}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = AllblueInk
+                                    )
+                                }
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = parentName,
+                            onValueChange = { parentName = it },
+                            label = { Text(copy.parentNameLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            enabled = !state.authBusy,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Next
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = parentCity,
+                            onValueChange = { parentCity = it },
+                            label = { Text(copy.cityLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            enabled = !state.authBusy,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.Words,
+                                imeAction = ImeAction.Next
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        OutlinedTextField(
+                            value = parentPhone,
+                            onValueChange = { parentPhone = it },
+                            label = { Text(copy.optionalPhoneHintLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            placeholder = {
+                                Text(
+                                    text = copy.phoneHint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = AllblueMuted.copy(alpha = 0.72f)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Phone,
+                                    contentDescription = null,
+                                    tint = AllblueMuted
+                                )
+                            },
+                            singleLine = true,
+                            enabled = !state.authBusy,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Phone,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (parentName.isNotBlank()) onAcceptParentInvite(parentName, parentCity, parentPhone)
+                            }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        AuthErrorBanner(
+                            errorText = state.authError,
+                            networkError = state.authNetworkError,
+                            copy = copy
+                        )
+
+                        PrimaryAuthButton(
+                            label = copy.joinAsParentLabel,
+                            busy = state.authBusy,
+                            enabled = parentName.isNotBlank() && !state.authBusy,
+                            onClick = { onAcceptParentInvite(parentName, parentCity, parentPhone) }
                         )
                     }
                 }
@@ -561,35 +900,28 @@ private fun AuthCard(
 }
 
 @Composable
-private fun SignupRoleChip(
+private fun AuthBackButton(
     label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    enabled: Boolean,
+    onClick: () -> Unit
 ) {
-    Surface(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) AllblueWash else AllblueGround,
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = if (selected) AllbluePrimary else AllblueBorder
-        )
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = 48.dp)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
-        ) {
-            Text(
-                text = label,
-                fontSize = 15.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) AllbluePrimary else AllblueInk
-            )
-        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = label,
+            tint = AllbluePrimary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = AllbluePrimary,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

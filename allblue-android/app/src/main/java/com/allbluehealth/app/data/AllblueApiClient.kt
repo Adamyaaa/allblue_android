@@ -17,6 +17,8 @@ import com.allbluehealth.app.model.MedSlot
 import com.allbluehealth.app.model.Medication
 import com.allbluehealth.app.model.OtpChallengeResult
 import com.allbluehealth.app.model.ParentConsent
+import com.allbluehealth.app.model.ParentInviteCreated
+import com.allbluehealth.app.model.ParentInvitePreview
 import com.allbluehealth.app.model.ReportStatus
 import com.allbluehealth.app.model.VerifyOtpResult
 import com.allbluehealth.app.model.VisitStatus
@@ -30,7 +32,9 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.URLEncoder
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,6 +51,7 @@ data class RemoteCirclePayload(
     val fhmName: String,
     val fhmPhone: String,
     val fhmRole: String,
+    val parentJoined: Boolean = true,
     val consent: ParentConsent,
     val medications: List<Medication>,
     val takenDoseKeys: Set<String>,
@@ -73,6 +78,18 @@ interface AllblueRemoteApi {
         fullName: String,
         role: AppRole,
         city: String = "",
+        parentName: String = "",
+        parentCity: String = "",
+        deviceLabel: String = "Android"
+    ): AuthSessionResult
+    suspend fun createParentInvite(parentName: String = "", parentCity: String = ""): ParentInviteCreated
+    suspend fun previewParentInvite(code: String): ParentInvitePreview
+    suspend fun acceptParentInvite(
+        code: String,
+        fullName: String,
+        city: String = "",
+        phone: String = "",
+        email: String = "",
         deviceLabel: String = "Android"
     ): AuthSessionResult
     suspend fun demoLogin(role: AppRole, deviceLabel: String = "Android"): AuthSessionResult
@@ -113,7 +130,8 @@ class AllblueApiClient(
             OtpChallengeResult(
                 identifier = json.getString("identifier"),
                 channel = json.getString("channel"),
-                devCode = json.optString("devCode", "").takeIf { it.isNotBlank() }
+                devCode = json.optString("devCode", "").takeIf { it.isNotBlank() && it != "null" },
+                deliveryProvider = json.optString("deliveryProvider", "").takeIf { it.isNotBlank() && it != "null" }
             )
         }
     }
@@ -161,6 +179,8 @@ class AllblueApiClient(
         fullName: String,
         role: AppRole,
         city: String,
+        parentName: String,
+        parentCity: String,
         deviceLabel: String
     ): AuthSessionResult = withContext(Dispatchers.IO) {
         val payload = JSONObject()
@@ -168,10 +188,77 @@ class AllblueApiClient(
             .put("fullName", fullName)
             .put("role", role.apiValue())
             .put("city", city)
+            .put("parentName", parentName)
+            .put("parentCity", parentCity)
             .put("deviceLabel", deviceLabel)
             .toString()
         withReachableBase { baseUrl ->
             val raw = requestJson("POST", "$baseUrl/api/auth/complete-signup", payload)
+            val json = JSONObject(raw)
+            AuthSessionResult(
+                token = json.getString("token"),
+                circleId = json.optLong("circleId", -1L).takeIf { it > 0L },
+                user = parseAuthUser(json.getJSONObject("user"))
+            )
+        }
+    }
+
+    override suspend fun createParentInvite(
+        parentName: String,
+        parentCity: String
+    ): ParentInviteCreated = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("parentName", parentName)
+            .put("parentCity", parentCity)
+            .toString()
+        withReachableBase { baseUrl ->
+            val raw = requestJson("POST", "$baseUrl/api/invites/parent", payload)
+            val json = JSONObject(raw)
+            ParentInviteCreated(
+                code = json.getString("code"),
+                shareUrl = json.getString("shareUrl"),
+                appUrl = json.getString("appUrl"),
+                circleTitle = json.optString("circleTitle", ""),
+                familyName = json.optString("familyName", ""),
+                parentNameHint = json.optString("parentNameHint", "").takeIf { it.isNotBlank() && it != "null" },
+                parentCityHint = json.optString("parentCityHint", "").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
+    override suspend fun previewParentInvite(code: String): ParentInvitePreview = withContext(Dispatchers.IO) {
+        val encoded = URLEncoder.encode(code.trim(), "UTF-8")
+        withReachableBase { baseUrl ->
+            val raw = requestJson("GET", "$baseUrl/api/invites/$encoded", null)
+            val json = JSONObject(raw)
+            ParentInvitePreview(
+                code = json.getString("code"),
+                circleTitle = json.getString("circleTitle"),
+                familyName = json.getString("familyName"),
+                parentNameHint = json.optString("parentNameHint", "").takeIf { it.isNotBlank() && it != "null" },
+                parentCityHint = json.optString("parentCityHint", "").takeIf { it.isNotBlank() && it != "null" }
+            )
+        }
+    }
+
+    override suspend fun acceptParentInvite(
+        code: String,
+        fullName: String,
+        city: String,
+        phone: String,
+        email: String,
+        deviceLabel: String
+    ): AuthSessionResult = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("code", code)
+            .put("fullName", fullName)
+            .put("city", city)
+            .put("phone", phone)
+            .put("email", email)
+            .put("deviceLabel", deviceLabel)
+            .toString()
+        withReachableBase { baseUrl ->
+            val raw = requestJson("POST", "$baseUrl/api/invites/accept", payload)
             val json = JSONObject(raw)
             AuthSessionResult(
                 token = json.getString("token"),
@@ -237,6 +324,9 @@ class AllblueApiClient(
                 activeBaseUrl = baseUrl
                 return result
             } catch (e: ApiHttpException) {
+                activeBaseUrl = baseUrl
+                throw e
+            } catch (e: SocketTimeoutException) {
                 activeBaseUrl = baseUrl
                 throw e
             } catch (e: Exception) {
@@ -321,8 +411,8 @@ class AllblueApiClient(
     private fun requestJson(method: String, urlStr: String, body: String?): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 2500
-            readTimeout = 4500
+            connectTimeout = 3500
+            readTimeout = 20000
             setRequestProperty("Accept", "application/json")
             authToken?.let { setRequestProperty("Authorization", "Bearer $it") }
             if (body != null) {
@@ -535,6 +625,7 @@ class AllblueApiClient(
             fhmName = fhm?.optString("name", AllblueFixtures.FHM_NAME) ?: AllblueFixtures.FHM_NAME,
             fhmPhone = fhm?.optString("phone", AllblueFixtures.FHM_PHONE) ?: AllblueFixtures.FHM_PHONE,
             fhmRole = fhm?.optString("role", AllblueFixtures.FHM_ROLE) ?: AllblueFixtures.FHM_ROLE,
+            parentJoined = circle.optBoolean("parentJoined", true),
             consent = ParentConsent(
                 vitals = consentJson.optBoolean("vitals", true),
                 medicines = consentJson.optBoolean("medicines", true),

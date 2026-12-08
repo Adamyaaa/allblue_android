@@ -19,6 +19,8 @@ import com.allbluehealth.app.model.EmergencyStatus
 import com.allbluehealth.app.model.MedSlot
 import com.allbluehealth.app.model.OtpChallengeResult
 import com.allbluehealth.app.model.ParentConsent
+import com.allbluehealth.app.model.ParentInviteCreated
+import com.allbluehealth.app.model.ParentInvitePreview
 import com.allbluehealth.app.model.SyncMode
 import com.allbluehealth.app.model.VerifyOtpResult
 import com.allbluehealth.app.ui.state.AllblueViewModel
@@ -187,17 +189,54 @@ class AllblueViewModelTest {
         assertEquals(AuthStep.OTP, vm.uiState.value.authStep)
 
         vm.verifyOtp("482910")
-        assertEquals(AuthStep.SIGNUP_PROFILE, vm.uiState.value.authStep)
+        assertEquals(AuthStep.FAMILY_REGISTER, vm.uiState.value.authStep)
 
         assertTrue(vm.stepBackAuth())
         assertEquals(AuthStep.OTP, vm.uiState.value.authStep)
 
         vm.verifyOtp("482910")
-        vm.completeSignup(fullName = "Arjun Rao", role = AppRole.FAMILY_NRI, city = "London")
+        vm.completeFamilySignup(
+            fullName = "Arjun Rao",
+            city = "London",
+            parentName = "Lakshmi Rao",
+            parentCity = "Vijayawada"
+        )
 
         assertTrue(vm.uiState.value.signedIn)
+        assertEquals(AppRole.FAMILY_NRI, vm.uiState.value.role)
         assertEquals("Arjun Rao", vm.uiState.value.userDisplayName)
         assertEquals("tok-signup-456", store.getToken())
+        assertTrue(vm.uiState.value.showOnboardingInvitePrompt)
+        assertEquals("AB7K9M2P", vm.uiState.value.activeInvite?.code)
+
+        vm.dismissOnboardingInvitePrompt()
+        assertFalse(vm.uiState.value.showOnboardingInvitePrompt)
+    }
+
+    @Test
+    fun `parent invite deep link validates and registers user strictly as parent`() {
+        val store = InMemorySessionStore()
+        val fakeApi = FakeAuthRemoteApi()
+        val vm = AllblueViewModel(
+            remoteApi = fakeApi,
+            sessionStore = store,
+            ioScope = CoroutineScope(Dispatchers.Unconfined)
+        )
+
+        vm.handleDeepLinkInvite("https://allbluehealth.com/invite?code=ab7k9m2p")
+        assertEquals(AuthStep.PARENT_INVITE_REGISTER, vm.uiState.value.authStep)
+        assertEquals("Priya Mehta", vm.uiState.value.invitePreview?.familyName)
+
+        assertTrue(vm.stepBackAuth())
+        assertEquals(AuthStep.PARENT_INVITE_CODE, vm.uiState.value.authStep)
+
+        vm.lookupInvite("AB7K9M2P")
+        vm.acceptParentInvite(fullName = "Kamala Mehta", city = "Hyderabad", phone = "+919876544120")
+
+        assertTrue(vm.uiState.value.signedIn)
+        assertEquals(AppRole.PARENT_ELDER, vm.uiState.value.role)
+        assertEquals("Kamala Mehta", vm.uiState.value.userDisplayName)
+        assertEquals("tok-parent-invite", store.getToken())
     }
 
     @Test
@@ -249,6 +288,20 @@ class AllblueViewModelTest {
         assertFalse(vm.uiState.value.signedIn)
         assertEquals("Demo sign-in is disabled.", vm.uiState.value.authError)
     }
+
+    @Test
+    fun `phone and email fields stay mutually exclusive and sync identifier`() {
+        val vm = createOfflineVm()
+        vm.updateAuthPhone("+919876544120")
+        assertEquals("+919876544120", vm.uiState.value.authPhoneInput)
+        assertEquals("", vm.uiState.value.authEmailInput)
+        assertEquals("+919876544120", vm.uiState.value.authIdentifier)
+
+        vm.updateAuthEmail("priya.demo@allbluehealth.com")
+        assertEquals("", vm.uiState.value.authPhoneInput)
+        assertEquals("priya.demo@allbluehealth.com", vm.uiState.value.authEmailInput)
+        assertEquals("priya.demo@allbluehealth.com", vm.uiState.value.authIdentifier)
+    }
 }
 
 private class FakeAuthRemoteApi(
@@ -298,11 +351,45 @@ private class FakeAuthRemoteApi(
         fullName: String,
         role: AppRole,
         city: String,
+        parentName: String,
+        parentCity: String,
         deviceLabel: String
     ): AuthSessionResult = AuthSessionResult(
         token = "tok-signup-456",
         circleId = 2L,
         user = AuthUserSummary(2L, fullName, role, city, AppLanguage.EN)
+    )
+
+    override suspend fun createParentInvite(parentName: String, parentCity: String): ParentInviteCreated =
+        ParentInviteCreated(
+            code = "AB7K9M2P",
+            shareUrl = "https://allbluehealth.com/invite?code=AB7K9M2P",
+            appUrl = "allblue://invite?code=AB7K9M2P",
+            circleTitle = "Arjun's Family Circle",
+            familyName = "Arjun Rao",
+            parentNameHint = parentName.ifBlank { "Lakshmi Rao" },
+            parentCityHint = parentCity.ifBlank { "Vijayawada" }
+        )
+
+    override suspend fun previewParentInvite(code: String): ParentInvitePreview = ParentInvitePreview(
+        code = code.uppercase(),
+        circleTitle = "Mehta Family Circle",
+        familyName = "Priya Mehta",
+        parentNameHint = "Kamala Mehta",
+        parentCityHint = "Hyderabad"
+    )
+
+    override suspend fun acceptParentInvite(
+        code: String,
+        fullName: String,
+        city: String,
+        phone: String,
+        email: String,
+        deviceLabel: String
+    ): AuthSessionResult = AuthSessionResult(
+        token = "tok-parent-invite",
+        circleId = 1L,
+        user = AuthUserSummary(9L, fullName, AppRole.PARENT_ELDER, city, AppLanguage.EN)
     )
 
     override suspend fun demoLogin(role: AppRole, deviceLabel: String): AuthSessionResult {

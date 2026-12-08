@@ -27,6 +27,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,6 +45,7 @@ import com.allbluehealth.app.data.AppCopy
 import com.allbluehealth.app.model.AppRole
 import com.allbluehealth.app.model.AuthStep
 import com.allbluehealth.app.ui.components.AllblueTopBar
+import com.allbluehealth.app.ui.components.InviteParentDialog
 import com.allbluehealth.app.ui.components.PrivacyConsentDialog
 import com.allbluehealth.app.ui.motion.AllblueEaseOut
 import com.allbluehealth.app.ui.screens.EmergencyScreen
@@ -67,6 +69,8 @@ import com.allbluehealth.app.ui.theme.AllblueWash
 
 @Composable
 fun AllblueApp(
+    pendingInvite: String? = null,
+    onInviteConsumed: () -> Unit = {},
     viewModel: AllblueViewModel = viewModel(
         factory = AllblueViewModel.factory(LocalContext.current)
     )
@@ -74,7 +78,23 @@ fun AllblueApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val copy = AppCopy.forLanguage(state.language)
     var showPrivacyDialog by rememberSaveable { mutableStateOf(false) }
+    var showInviteDialog by rememberSaveable { mutableStateOf(false) }
     var showSplash by rememberSaveable { mutableStateOf(true) }
+
+    LaunchedEffect(pendingInvite) {
+        if (!pendingInvite.isNullOrBlank()) {
+            showSplash = false
+            viewModel.handleDeepLinkInvite(pendingInvite)
+            onInviteConsumed()
+        }
+    }
+
+    LaunchedEffect(state.showOnboardingInvitePrompt, state.signedIn, state.role) {
+        if (state.showOnboardingInvitePrompt && state.signedIn && state.role == AppRole.FAMILY_NRI) {
+            showInviteDialog = true
+            viewModel.dismissOnboardingInvitePrompt()
+        }
+    }
 
     // Walk back through OTP/signup steps or visited dashboard tabs cleanly.
     val handleBack = !showSplash && (
@@ -97,6 +117,17 @@ fun AllblueApp(
             onRetrySync = viewModel::refreshFromServer,
             onToggleConsent = viewModel::toggleConsent,
             onDismiss = { showPrivacyDialog = false }
+        )
+    }
+
+    if (showInviteDialog) {
+        InviteParentDialog(
+            copy = copy,
+            invite = state.activeInvite,
+            busy = state.inviteBusy,
+            error = state.inviteError,
+            onRetry = viewModel::createParentInvite,
+            onDismiss = { showInviteDialog = false }
         )
     }
 
@@ -135,10 +166,15 @@ fun AllblueApp(
                 RoleSelectScreen(
                     state = state,
                     onSelectLanguage = viewModel::selectLanguage,
-                    onUpdateIdentifier = viewModel::updateAuthIdentifier,
+                    onUpdatePhone = viewModel::updateAuthPhone,
+                    onUpdateEmail = viewModel::updateAuthEmail,
                     onRequestOtp = viewModel::requestOtp,
                     onVerifyOtp = viewModel::verifyOtp,
-                    onCompleteSignup = viewModel::completeSignup,
+                    onCompleteFamilySignup = viewModel::completeFamilySignup,
+                    onOpenInviteJoin = viewModel::openInviteJoin,
+                    onUpdateInviteCode = viewModel::updateInviteInputCode,
+                    onLookupInvite = { viewModel.lookupInvite() },
+                    onAcceptParentInvite = viewModel::acceptParentInvite,
                     onStepBackAuth = { viewModel.stepBackAuth() },
                     onDemoSignIn = viewModel::demoSignIn,
                     modifier = Modifier.padding(innerPadding)
@@ -250,7 +286,11 @@ fun AllblueApp(
                                     state = state,
                                     onOpenHealth = { viewModel.openFamilyTab(FamilyTab.HEALTH) },
                                     onOpenMeds = { viewModel.openFamilyTab(FamilyTab.MEDS) },
-                                    onOpenVisits = { viewModel.openFamilyTab(FamilyTab.VISITS) }
+                                    onOpenVisits = { viewModel.openFamilyTab(FamilyTab.VISITS) },
+                                    onInviteParent = {
+                                        viewModel.createParentInvite()
+                                        showInviteDialog = true
+                                    }
                                 )
                                 FamilyTab.HEALTH -> HealthRecordsScreen(state = state)
                                 FamilyTab.MEDS -> MedicinesScreen(
