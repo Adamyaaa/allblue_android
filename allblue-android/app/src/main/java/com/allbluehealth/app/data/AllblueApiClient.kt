@@ -107,8 +107,9 @@ interface AllblueRemoteApi {
 
 class AllblueApiClient(
     private val candidateUrls: List<String> = listOf(
-        "http://127.0.0.1:3001", // Physical phone via `adb reverse tcp:3001 tcp:3001`
-        "http://10.0.2.2:3001"   // Android Emulator host loopback
+        "https://allblue-android.onrender.com", // Live Render cloud backend
+        "http://127.0.0.1:3001",                // Local USB fallback via `adb reverse tcp:3001 tcp:3001`
+        "http://10.0.2.2:3001"                  // Android Emulator local loopback fallback
     )
 ) : AllblueRemoteApi {
 
@@ -411,8 +412,8 @@ class AllblueApiClient(
     private fun requestJson(method: String, urlStr: String, body: String?): String {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 3500
-            readTimeout = 20000
+            connectTimeout = 10000
+            readTimeout = 60000
             setRequestProperty("Accept", "application/json")
             authToken?.let { setRequestProperty("Authorization", "Bearer $it") }
             if (body != null) {
