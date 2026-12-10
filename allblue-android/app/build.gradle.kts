@@ -16,6 +16,10 @@ val keystoreProperties = Properties().apply {
 val hasReleaseSigning = keystorePropertiesFile.exists() &&
     !keystoreProperties.getProperty("storeFile").isNullOrBlank()
 
+base {
+    archivesName.set("allblue-v0.2.0")
+}
+
 android {
     namespace = "com.allbluehealth.app"
     compileSdk = 35
