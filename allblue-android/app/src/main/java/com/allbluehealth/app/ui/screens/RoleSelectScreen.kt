@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.allbluehealth.app.BuildConfig
 import com.allbluehealth.app.data.AllblueFixtures
 import com.allbluehealth.app.data.AppCopy
 import com.allbluehealth.app.data.LocalizedCopy
@@ -268,44 +269,46 @@ fun RoleSelectScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .softIn(3),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                HorizontalDivider(modifier = Modifier.weight(1f), color = AllblueBorder)
-                Text(
-                    text = copy.orTryDemoLabel,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AllblueMuted
+            if (BuildConfig.SHOW_DEMO_MODE) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .softIn(3),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = AllblueBorder)
+                    Text(
+                        text = copy.orTryDemoLabel,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AllblueMuted
+                    )
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = AllblueBorder)
+                }
+
+                RoleOptionCard(
+                    title = "${AllblueFixtures.FAMILY_USER_NAME} · ${copy.forYouTitle}",
+                    subtitle = "Singapore · Checking on Kamala in Hyderabad",
+                    initials = "PM",
+                    photoRes = AllblueFixtures.FAMILY_PHOTO,
+                    badgeText = copy.forYouTitle,
+                    enabled = !state.authBusy,
+                    onClick = { onDemoSignIn(AppRole.FAMILY_NRI) },
+                    modifier = Modifier.softIn(4)
                 )
-                HorizontalDivider(modifier = Modifier.weight(1f), color = AllblueBorder)
+
+                RoleOptionCard(
+                    title = "${AllblueFixtures.PARENT_NAME} · ${copy.forThemTitle}",
+                    subtitle = "Banjara Hills · Large text, simple taps & SOS",
+                    initials = "KM",
+                    photoRes = AllblueFixtures.PARENT_PHOTO,
+                    badgeText = copy.forThemTitle,
+                    enabled = !state.authBusy,
+                    onClick = { onDemoSignIn(AppRole.PARENT_ELDER) },
+                    modifier = Modifier.softIn(5)
+                )
             }
-
-            RoleOptionCard(
-                title = "${AllblueFixtures.FAMILY_USER_NAME} · ${copy.forYouTitle}",
-                subtitle = "Singapore · Checking on Kamala in Hyderabad",
-                initials = "PM",
-                photoRes = AllblueFixtures.FAMILY_PHOTO,
-                badgeText = copy.forYouTitle,
-                enabled = !state.authBusy,
-                onClick = { onDemoSignIn(AppRole.FAMILY_NRI) },
-                modifier = Modifier.softIn(4)
-            )
-
-            RoleOptionCard(
-                title = "${AllblueFixtures.PARENT_NAME} · ${copy.forThemTitle}",
-                subtitle = "Banjara Hills · Large text, simple taps & SOS",
-                initials = "KM",
-                photoRes = AllblueFixtures.PARENT_PHOTO,
-                badgeText = copy.forThemTitle,
-                enabled = !state.authBusy,
-                onClick = { onDemoSignIn(AppRole.PARENT_ELDER) },
-                modifier = Modifier.softIn(5)
-            )
 
             Row(
                 modifier = Modifier

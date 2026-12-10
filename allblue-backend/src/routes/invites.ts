@@ -18,8 +18,10 @@ import { issueSession } from "../lib/sessions.js";
 import { type AuthEnv, requireAuth } from "../middleware/auth.js";
 
 const INVITE_DAYS = 7;
-const DEFAULT_DEBUG_SHA256 =
-  "62:0B:09:81:90:1F:B5:99:F2:E3:F7:81:75:6E:7E:88:4A:B3:3A:2F:34:E4:50:F4:97:94:A1:08:CB:B4:10:F9";
+const DEFAULT_APP_CERT_SHA256 = [
+  "62:0B:09:81:90:1F:B5:99:F2:E3:F7:81:75:6E:7E:88:4A:B3:3A:2F:34:E4:50:F4:97:94:A1:08:CB:B4:10:F9", // debug
+  "9C:50:72:22:C8:DB:A7:32:D2:09:90:EB:1F:9F:74:94:6F:CF:21:01:EF:78:CD:22:AD:B3:93:D2:7C:13:C4:D4", // release
+];
 
 function escapeHtml(value: string): string {
   return value
@@ -308,7 +310,7 @@ export function createInviteWebRouter() {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
-    const fingerprints = Array.from(new Set([DEFAULT_DEBUG_SHA256, ...extraFingerprints]));
+    const fingerprints = Array.from(new Set([...DEFAULT_APP_CERT_SHA256, ...extraFingerprints]));
     return c.json([
       {
         relation: ["delegate_permission/common.handle_all_urls"],

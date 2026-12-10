@@ -1,5 +1,6 @@
 package com.allbluehealth.app.data
 
+import com.allbluehealth.app.BuildConfig
 import com.allbluehealth.app.model.AppLanguage
 import com.allbluehealth.app.model.AppRole
 import com.allbluehealth.app.model.AuthSessionResult
@@ -106,12 +107,18 @@ interface AllblueRemoteApi {
 }
 
 class AllblueApiClient(
-    private val candidateUrls: List<String> = listOf(
-        "https://allblue-android.onrender.com", // Live Render cloud backend
-        "http://127.0.0.1:3001",                // Local USB fallback via `adb reverse tcp:3001 tcp:3001`
-        "http://10.0.2.2:3001"                  // Android Emulator local loopback fallback
-    )
+    private val candidateUrls: List<String> = defaultCandidateUrls()
 ) : AllblueRemoteApi {
+
+    private companion object {
+        fun defaultCandidateUrls(): List<String> = buildList {
+            add("https://allblue-android.onrender.com")
+            if (BuildConfig.ALLOW_LOCAL_FALLBACK) {
+                add("http://127.0.0.1:3001")
+                add("http://10.0.2.2:3001")
+            }
+        }
+    }
 
     @Volatile
     private var activeBaseUrl: String = candidateUrls.first()
