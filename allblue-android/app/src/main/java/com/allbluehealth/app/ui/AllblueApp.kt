@@ -8,10 +8,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -24,15 +27,18 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,8 +51,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import com.allbluehealth.app.data.AppCopy
 import com.allbluehealth.app.model.AppRole
 import com.allbluehealth.app.model.AuthStep
@@ -102,6 +112,26 @@ fun AllblueApp(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, state.signedIn, state.authToken) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && state.signedIn && !state.authToken.isNullOrBlank()) {
+                viewModel.refreshFromServer()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(state.signedIn, state.role, state.parentJoined, state.authToken) {
+        if (state.signedIn && state.role == AppRole.FAMILY_NRI && !state.parentJoined && !state.authToken.isNullOrBlank()) {
+            while (true) {
+                delay(8_000L)
+                viewModel.refreshFromServer()
+            }
+        }
+    }
+
     // Walk back through OTP/signup steps or visited dashboard tabs cleanly.
     val handleBack = !showSplash && (
         (state.signedIn && (state.authToken == null || state.canPopTab())) ||
@@ -118,6 +148,8 @@ fun AllblueApp(
     if (showPrivacyDialog) {
         PrivacyConsentDialog(
             copy = copy,
+            familyFirstName = state.familyName.substringBefore(" "),
+            parentFirstName = state.parentName.substringBefore(" "),
             consent = state.consent,
             syncMode = state.syncMode,
             onRetrySync = viewModel::refreshFromServer,
@@ -140,7 +172,9 @@ fun AllblueApp(
     val pendingSwitchCode = state.pendingDeepLinkSwitchCode
     if (!pendingSwitchCode.isNullOrBlank()) {
         AlertDialog(
-            onDismissRequest = viewModel::dismissDeepLinkInviteSwitch,
+            onDismissRequest = {
+                if (!state.deepLinkSwitchBusy) viewModel.dismissDeepLinkInviteSwitch()
+            },
             containerColor = Color.White,
             title = {
                 Text(
@@ -150,27 +184,81 @@ fun AllblueApp(
                 )
             },
             text = {
-                Text(
-                    text = "Open invite $pendingSwitchCode? This will sign out of your current session so you can register as Parent.",
-                    color = AllblueMuted
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (!state.authToken.isNullOrBlank()) {
+                            "Join invite $pendingSwitchCode with your signed-in account, or switch to register a new Parent profile."
+                        } else {
+                            "Open invite $pendingSwitchCode? This will sign out of your current session so you can register as Parent."
+                        },
+                        color = AllblueMuted
+                    )
+                    if (!state.deepLinkSwitchError.isNullOrBlank()) {
+                        Text(
+                            text = state.deepLinkSwitchError!!,
+                            color = Color(0xFFC81E3A),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    if (!state.authToken.isNullOrBlank()) {
+                        Button(
+                            onClick = {
+                                showInviteDialog = false
+                                viewModel.acceptInviteWithCurrentAccount()
+                            },
+                            enabled = !state.deepLinkSwitchBusy,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = AllbluePrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            if (state.deepLinkSwitchBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text(copy.linkCurrentAccountLabel, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                showInviteDialog = false
+                                viewModel.confirmDeepLinkInviteSwitch()
+                            },
+                            enabled = !state.deepLinkSwitchBusy,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(copy.switchAccountForInviteLabel, fontWeight = FontWeight.SemiBold, color = AllblueInk)
+                        }
+                    }
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        showInviteDialog = false
-                        viewModel.confirmDeepLinkInviteSwitch()
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = AllbluePrimary),
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(copy.continueLabel, fontWeight = FontWeight.SemiBold)
+                if (state.authToken.isNullOrBlank()) {
+                    Button(
+                        onClick = {
+                            showInviteDialog = false
+                            viewModel.confirmDeepLinkInviteSwitch()
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = AllbluePrimary),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(copy.continueLabel, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = viewModel::dismissDeepLinkInviteSwitch,
+                    enabled = !state.deepLinkSwitchBusy,
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Text(copy.closeLabel, color = AllblueMuted)
@@ -221,7 +309,9 @@ fun AllblueApp(
                     onOpenInviteJoin = viewModel::openInviteJoin,
                     onUpdateInviteCode = viewModel::updateInviteInputCode,
                     onLookupInvite = { viewModel.lookupInvite() },
-                    onAcceptParentInvite = viewModel::acceptParentInvite,
+                    onAcceptParentInvite = { fullName, city, email ->
+                        viewModel.acceptParentInvite(fullName = fullName, city = city, email = email)
+                    },
                     onStepBackAuth = { viewModel.stepBackAuth() },
                     onDemoSignIn = viewModel::demoSignIn,
                     modifier = Modifier.padding(innerPadding)
@@ -337,7 +427,8 @@ fun AllblueApp(
                                     onInviteParent = {
                                         viewModel.createParentInvite()
                                         showInviteDialog = true
-                                    }
+                                    },
+                                    onRefreshCircle = viewModel::refreshFromServer
                                 )
                                 FamilyTab.HEALTH -> HealthRecordsScreen(state = state)
                                 FamilyTab.MEDS -> MedicinesScreen(

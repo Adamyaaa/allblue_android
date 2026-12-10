@@ -73,6 +73,9 @@ fun EmergencyScreen(
 ) {
     val context = LocalContext.current
     val copy = AppCopy.forLanguage(state.language)
+    val fhmFirst = state.fhmName.substringBefore(" ")
+    val familyFirst = state.familyName.substringBefore(" ")
+    val parentFirst = state.parentName.substringBefore(" ")
 
     Column(
         modifier = modifier
@@ -90,7 +93,7 @@ fun EmergencyScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = if (elderMode) copy.pressOnce else "Immediate coordination between Hyderabad Care Desk, Ananya, and family abroad.",
+                text = if (elderMode) copy.pressOnce else "Immediate coordination between ${state.parentCity} Care Desk, $fhmFirst, and $familyFirst.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = AllblueMuted
             )
@@ -109,7 +112,7 @@ fun EmergencyScreen(
                     SectionKicker(text = "Urgent response")
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Alert Ananya, the Hyderabad desk, and Priya at once.",
+                        text = "Alert $fhmFirst, the ${state.parentCity} desk, and $familyFirst at once.",
                         style = MaterialTheme.typography.titleMedium,
                         color = AllblueInk
                     )
@@ -136,9 +139,9 @@ fun EmergencyScreen(
                 }
             } else {
                 val statusMessage = when (status) {
-                    EmergencyStatus.DISPATCHED -> "Alert sent to Ananya, the Hyderabad desk, and Priya."
-                    EmergencyStatus.EN_ROUTE -> "Ananya is on the way to Banjara Hills."
-                    EmergencyStatus.ON_SCENE -> "Ananya is with Kamala. You are on the line."
+                    EmergencyStatus.DISPATCHED -> "Alert sent to $fhmFirst, the ${state.parentCity} desk, and $familyFirst."
+                    EmergencyStatus.EN_ROUTE -> "$fhmFirst is on the way to ${state.parentCity}."
+                    EmergencyStatus.ON_SCENE -> "$fhmFirst is with $parentFirst. You are on the line."
                     EmergencyStatus.RESOLVED -> "Steady. Incident marked resolved."
                     EmergencyStatus.IDLE -> ""
                 }
@@ -200,9 +203,9 @@ fun EmergencyScreen(
         AllblueCard(modifier = Modifier.softIn(index = 2)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AvatarBadge(
-                    initials = "AR",
-                    photoRes = AllblueFixtures.FHM_PHOTO,
-                    contentDescription = AllblueFixtures.FHM_NAME,
+                    initials = AllblueFixtures.initialsFor(state.fhmName),
+                    photoRes = AllblueFixtures.avatarForPerson(state.fhmName),
+                    contentDescription = state.fhmName,
                     size = 50.dp
                 )
                 Spacer(modifier = Modifier.width(12.dp))

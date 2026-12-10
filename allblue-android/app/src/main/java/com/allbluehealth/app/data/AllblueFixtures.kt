@@ -43,6 +43,15 @@ object AllblueFixtures {
         else -> null
     }
 
+    fun initialsFor(name: String): String {
+        val parts = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        return when {
+            parts.isEmpty() -> "AB"
+            parts.size == 1 -> parts.first().take(2).uppercase()
+            else -> "${parts.first().first()}${parts.last().first()}".uppercase()
+        }
+    }
+
     @DrawableRes
     fun photoForFeedPost(author: String, relation: String, caption: String): Int = when {
         relation.equals("Bloom", ignoreCase = true) || author.contains("Meera", ignoreCase = true) -> R.drawable.feed_yoga_home

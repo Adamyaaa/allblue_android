@@ -91,7 +91,8 @@ interface AllblueRemoteApi {
         city: String = "",
         phone: String = "",
         email: String = "",
-        deviceLabel: String = "Android"
+        deviceLabel: String = "Android",
+        useCurrentAccount: Boolean = false
     ): AuthSessionResult
     suspend fun demoLogin(role: AppRole, deviceLabel: String = "Android"): AuthSessionResult
     suspend fun fetchMe(): AuthSessionResult
@@ -255,7 +256,8 @@ class AllblueApiClient(
         city: String,
         phone: String,
         email: String,
-        deviceLabel: String
+        deviceLabel: String,
+        useCurrentAccount: Boolean
     ): AuthSessionResult = withContext(Dispatchers.IO) {
         val payload = JSONObject()
             .put("code", code)
@@ -264,6 +266,7 @@ class AllblueApiClient(
             .put("phone", phone)
             .put("email", email)
             .put("deviceLabel", deviceLabel)
+            .put("useCurrentAccount", useCurrentAccount)
             .toString()
         withReachableBase { baseUrl ->
             val raw = requestJson("POST", "$baseUrl/api/invites/accept", payload)

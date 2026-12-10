@@ -1,6 +1,7 @@
 import { Hono } from "hono";
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, isNull, ne, or } from "drizzle-orm";
 import {
+  authSessions,
   careCircles,
   circleMembers,
   getDb,
@@ -13,6 +14,7 @@ import {
   generateInviteCode,
   normalizeIdentifier,
   normalizeInviteCode,
+  sha256Hex,
 } from "../lib/crypto.js";
 import { issueSession } from "../lib/sessions.js";
 import { type AuthEnv, requireAuth } from "../middleware/auth.js";
@@ -163,6 +165,7 @@ export function createInvitesRouter() {
         phone?: string;
         email?: string;
         deviceLabel?: string;
+        useCurrentAccount?: boolean;
       }>()
       .catch(() => ({
         code: "",
@@ -171,6 +174,7 @@ export function createInvitesRouter() {
         phone: "",
         email: "",
         deviceLabel: undefined,
+        useCurrentAccount: false,
       }));
 
     const code = normalizeInviteCode(body.code || "");
@@ -195,16 +199,202 @@ export function createInvitesRouter() {
       return c.json({ error: "Invite link is invalid, expired, or already used." }, 404);
     }
 
+    if (body.useCurrentAccount) {
+      const header = c.req.header("Authorization") || "";
+      const rawToken = header.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+      if (!rawToken) {
+        return c.json({ error: "Sign in first to link your existing account." }, 401);
+      }
+
+      const [sessionRow] = await db
+        .select({
+          userId: users.id,
+          fullName: users.fullName,
+          role: users.role,
+          city: users.city,
+          preferredLang: users.preferredLang,
+        })
+        .from(authSessions)
+        .innerJoin(users, eq(authSessions.userId, users.id))
+        .where(
+          and(
+            eq(authSessions.tokenHash, sha256Hex(rawToken)),
+            isNull(authSessions.revokedAt),
+            gt(authSessions.expiresAt, new Date())
+          )
+        )
+        .limit(1);
+
+      if (!sessionRow) {
+        return c.json({ error: "Your session expired. Sign in again to link your account." }, 401);
+      }
+      if (sessionRow.role !== "family" && sessionRow.role !== "parent") {
+        return c.json({ error: "Staff accounts cannot join as a parent." }, 403);
+      }
+
+      const existingMemberships = await db
+        .select({ circleId: circleMembers.circleId })
+        .from(circleMembers)
+        .where(eq(circleMembers.userId, sessionRow.userId));
+
+      const alreadyInTarget = existingMemberships.some((m) => m.circleId === invite.circleId);
+      if (alreadyInTarget && sessionRow.role === "family") {
+        return c.json(
+          { error: "You are already the family member in this care circle. Share this link with your parent's phone." },
+          409
+        );
+      }
+
+      if (!alreadyInTarget && existingMemberships.length > 0) {
+        for (const membership of existingMemberships) {
+          const otherPeers = await db
+            .select({ userId: users.id, role: users.role })
+            .from(circleMembers)
+            .innerJoin(users, eq(circleMembers.userId, users.id))
+            .where(
+              and(
+                eq(circleMembers.circleId, membership.circleId),
+                ne(circleMembers.userId, sessionRow.userId)
+              )
+            );
+          if (otherPeers.some((p) => p.role === "family" || p.role === "parent")) {
+            return c.json(
+              { error: "This account is already linked to another family care circle." },
+              409
+            );
+          }
+        }
+      }
+
+      const [claimed] = await db
+        .update(parentInvites)
+        .set({
+          acceptedAt: new Date(),
+          acceptedByUserId: sessionRow.userId,
+        })
+        .where(and(eq(parentInvites.id, invite.id), isNull(parentInvites.acceptedAt)))
+        .returning({ id: parentInvites.id });
+
+      if (!claimed) {
+        return c.json({ error: "This invite link was just used on another device." }, 409);
+      }
+
+      const nextName = (body.fullName || "").trim() || sessionRow.fullName || invite.parentNameHint?.trim() || "Parent";
+      const nextCity = (body.city || "").trim() || sessionRow.city || invite.parentCityHint || "Hyderabad";
+
+      await db
+        .update(users)
+        .set({
+          role: "parent",
+          fullName: nextName,
+          city: nextCity,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, sessionRow.userId));
+
+      if (!alreadyInTarget) {
+        await db.delete(circleMembers).where(eq(circleMembers.userId, sessionRow.userId));
+        for (const membership of existingMemberships) {
+          const remaining = await db
+            .select({ userId: circleMembers.userId, role: users.role })
+            .from(circleMembers)
+            .innerJoin(users, eq(circleMembers.userId, users.id))
+            .where(eq(circleMembers.circleId, membership.circleId));
+          if (!remaining.some((m) => m.role === "family" || m.role === "parent")) {
+            await db.delete(careCircles).where(eq(careCircles.id, membership.circleId));
+          }
+        }
+        await db
+          .insert(circleMembers)
+          .values({
+            circleId: invite.circleId,
+            userId: sessionRow.userId,
+            relationLabel: "Parent",
+            isPrimaryContact: false,
+          })
+          .onConflictDoNothing();
+      }
+
+      await db
+        .insert(parentProfiles)
+        .values({
+          circleId: invite.circleId,
+          userId: sessionRow.userId,
+          age: 70,
+          addressLine: nextCity,
+          conditions: [],
+        })
+        .onConflictDoUpdate({
+          target: parentProfiles.userId,
+          set: {
+            circleId: invite.circleId,
+            addressLine: nextCity,
+            updatedAt: new Date(),
+          },
+        });
+
+      await db
+        .insert(parentConsents)
+        .values({
+          parentId: sessionRow.userId,
+          shareVitals: true,
+          shareMedicines: true,
+          shareCareNotes: true,
+          shareMood: false,
+          sharePhotos: true,
+        })
+        .onConflictDoNothing();
+
+      await db
+        .update(careCircles)
+        .set({ parentNameHint: nextName })
+        .where(eq(careCircles.id, invite.circleId));
+
+      await db
+        .update(parentInvites)
+        .set({ expiresAt: new Date() })
+        .where(
+          and(
+            eq(parentInvites.circleId, invite.circleId),
+            isNull(parentInvites.acceptedAt),
+            ne(parentInvites.id, invite.id)
+          )
+        );
+
+      return c.json({
+        ok: true,
+        token: rawToken,
+        circleId: invite.circleId,
+        user: {
+          id: sessionRow.userId,
+          fullName: nextName,
+          role: "parent",
+          city: nextCity,
+          preferredLang: sessionRow.preferredLang,
+        },
+      });
+    }
+
     const fullName = (body.fullName || "").trim() || invite.parentNameHint?.trim() || "";
     if (!fullName) {
       return c.json({ error: "Please enter your name." }, 400);
     }
 
-    const city = (body.city || "").trim() || invite.parentCityHint || "Hyderabad";
-    const parsedPhone = body.phone ? normalizeIdentifier(body.phone) : null;
-    const parsedEmail = body.email ? normalizeIdentifier(body.email) : null;
+    const rawPhone = (body.phone || "").trim();
+    const rawEmail = (body.email || "").trim();
+    const parsedPhone = rawPhone ? normalizeIdentifier(rawPhone) : null;
+    const parsedEmail = rawEmail ? normalizeIdentifier(rawEmail) : null;
     const phone = parsedPhone?.channel === "phone" ? parsedPhone.identifier : null;
     const email = parsedEmail?.channel === "email" ? parsedEmail.identifier : null;
+
+    if (rawEmail && !email) {
+      return c.json({ error: "Enter a valid email address or leave it blank." }, 400);
+    }
+    if (rawPhone && !phone) {
+      return c.json({ error: "Enter a valid phone number or leave it blank." }, 400);
+    }
+
+    const city = (body.city || "").trim() || invite.parentCityHint || "Hyderabad";
 
     if (phone || email) {
       const contactFilters = [];
@@ -218,7 +408,10 @@ export function createInvitesRouter() {
 
       if (conflict) {
         return c.json(
-          { error: "That phone or email already has an account. Sign in with OTP or leave it blank." },
+          {
+            error:
+              "That email or phone already has an account. Sign in with your email first, then open this invite link—or leave email blank.",
+          },
           409
         );
       }
@@ -279,6 +472,17 @@ export function createInvitesRouter() {
       .update(careCircles)
       .set({ parentNameHint: fullName })
       .where(eq(careCircles.id, invite.circleId));
+
+    await db
+      .update(parentInvites)
+      .set({ expiresAt: new Date() })
+      .where(
+        and(
+          eq(parentInvites.circleId, invite.circleId),
+          isNull(parentInvites.acceptedAt),
+          ne(parentInvites.id, invite.id)
+        )
+      );
 
     const token = await issueSession(db, createdParent.id, body.deviceLabel || "Parent");
 

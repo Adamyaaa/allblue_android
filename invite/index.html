@@ -126,7 +126,7 @@
         <img src="/app/brand/allblue-horizontal-positive.svg" alt="allblue" />
       </div>
       <h1>Join your family on allblue</h1>
-      <p>
+      <p id="statusCopy">
         Your family invited you to join their care circle as <strong>Parent</strong>. Open the
         allblue app below or paste this invite code into <em>"Parent? Have an invite link or code?"</em>.
       </p>
@@ -151,11 +151,30 @@
         }
         var clean = raw.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
         var codeEl = document.getElementById("inviteCode");
+        var statusEl = document.getElementById("statusCopy");
         var openBtn = document.getElementById("openAppBtn");
         var copyBtn = document.getElementById("copyBtn");
         if (clean) {
           codeEl.textContent = clean;
           openBtn.href = "allblue://invite?code=" + encodeURIComponent(clean);
+          fetch("https://allblue-android.onrender.com/api/invites/" + encodeURIComponent(clean))
+            .then(function (res) {
+              return res.json().then(function (data) {
+                return { ok: res.ok, data: data };
+              });
+            })
+            .then(function (result) {
+              if (result.ok && result.data && result.data.familyName) {
+                statusEl.textContent =
+                  result.data.familyName +
+                  " invited you to join " +
+                  (result.data.circleTitle || "their family care circle") +
+                  " as Parent. Tap Open in allblue app below, or copy this code into \"Parent? Have an invite link or code?\".";
+              } else if (result.data && result.data.error) {
+                statusEl.textContent = result.data.error;
+              }
+            })
+            .catch(function () {});
         }
         copyBtn.addEventListener("click", function () {
           var value = clean || window.location.href;

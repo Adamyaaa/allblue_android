@@ -91,19 +91,48 @@ data class LocalizedCopy(
     val invitedByLabel: String,
     val joinAsParentLabel: String,
     val optionalPhoneHintLabel: String,
+    val optionalEmailHintLabel: String,
     val inviteParentTitle: String,
     val inviteParentSub: String,
     val shareInviteLinkLabel: String,
     val copyLinkLabel: String,
     val copiedLabel: String,
     val waitingParentHint: String,
+    val linkedWithParentLabel: String,
+    val checkAgainLabel: String,
+    val linkCurrentAccountLabel: String,
+    val switchAccountForInviteLabel: String,
     val otpSentEmailHint: String,
-    val otpSentSmsHint: String
+    val otpSentSmsHint: String,
+    val greetingTemplate: String,
+    val privacyTitleTemplate: String,
+    val postedToFeedTemplate: String,
+    val consentPausedTemplate: String
 ) {
     fun slotLabel(slot: MedSlot): String = when (slot) {
         MedSlot.MORNING -> morningSlot
         MedSlot.AFTERNOON -> afternoonSlot
         MedSlot.NIGHT -> nightSlot
+    }
+
+    fun greetingFor(firstName: String): String {
+        val clean = firstName.trim()
+        return if (clean.isBlank()) parentGreeting else greetingTemplate.replace("{name}", clean)
+    }
+
+    fun privacyTitleFor(familyFirstName: String): String {
+        val clean = familyFirstName.trim()
+        return if (clean.isBlank()) privacyTitle else privacyTitleTemplate.replace("{name}", clean)
+    }
+
+    fun postedToFeedFor(familyFirstName: String): String {
+        val clean = familyFirstName.trim()
+        return if (clean.isBlank()) postedToFeed else postedToFeedTemplate.replace("{name}", clean)
+    }
+
+    fun consentPausedHintFor(parentFirstName: String): String {
+        val clean = parentFirstName.trim()
+        return if (clean.isBlank()) consentPausedHint else consentPausedTemplate.replace("{name}", clean)
     }
 }
 
@@ -196,14 +225,23 @@ object AppCopy {
         invitedByLabel = "Invited by",
         joinAsParentLabel = "Join as Parent",
         optionalPhoneHintLabel = "Phone number (optional, for later sign-in)",
+        optionalEmailHintLabel = "Email address (optional, to sign in later)",
         inviteParentTitle = "Invite your parent",
         inviteParentSub = "Share a one-tap link so they can register as Parent in this circle.",
         shareInviteLinkLabel = "Share invite link",
         copyLinkLabel = "Copy link",
         copiedLabel = "Copied",
         waitingParentHint = "Waiting for your parent to join via invite link",
+        linkedWithParentLabel = "Linked to your family circle",
+        checkAgainLabel = "Refresh status",
+        linkCurrentAccountLabel = "Link this account as Parent",
+        switchAccountForInviteLabel = "Switch account",
         otpSentEmailHint = "Verification code sent to your email",
-        otpSentSmsHint = "Verification code sent via SMS"
+        otpSentSmsHint = "Verification code sent via SMS",
+        greetingTemplate = "Namaste, {name}",
+        privacyTitleTemplate = "Privacy & sharing with {name}",
+        postedToFeedTemplate = "Posted to the family feed. {name} will see it.",
+        consentPausedTemplate = "Sharing paused by {name} in Privacy & sharing."
     )
 
     private val hi = LocalizedCopy(
@@ -294,14 +332,23 @@ object AppCopy {
         invitedByLabel = "आमंत्रित किया",
         joinAsParentLabel = "पैरेंट के रूप में जुड़ें",
         optionalPhoneHintLabel = "फ़ोन नंबर (वैकल्पिक)",
+        optionalEmailHintLabel = "ईमेल पता (वैकल्पिक, बाद में साइन इन के लिए)",
         inviteParentTitle = "माता-पिता को आमंत्रित करें",
         inviteParentSub = "एक टैप लिंक साझा करें जिससे वे इस सर्कल में जुड़ सकें।",
         shareInviteLinkLabel = "आमंत्रण लिंक साझा करें",
         copyLinkLabel = "लिंक कॉपी करें",
         copiedLabel = "कॉपी हो गया",
         waitingParentHint = "लिंक द्वारा माता-पिता के जुड़ने की प्रतीक्षा है",
+        linkedWithParentLabel = "आपके परिवार सर्कल से जुड़ गए हैं",
+        checkAgainLabel = "स्थिति जाँचें",
+        linkCurrentAccountLabel = "इस खाते को पैरेंट से जोड़ें",
+        switchAccountForInviteLabel = "खाता बदलें",
         otpSentEmailHint = "कोड आपके ईमेल पर भेजा गया है",
-        otpSentSmsHint = "कोड SMS द्वारा भेजा गया है"
+        otpSentSmsHint = "कोड SMS द्वारा भेजा गया है",
+        greetingTemplate = "नमस्ते, {name} जी",
+        privacyTitleTemplate = "प्राइवेसी और {name} से साझा करना",
+        postedToFeedTemplate = "परिवार की फ़ोटो में चला गया। {name} देखेगी।",
+        consentPausedTemplate = "{name} ने प्राइवेसी सेटिंग्स से साझा करना रोका है।"
     )
 
     private val te = LocalizedCopy(
@@ -392,14 +439,23 @@ object AppCopy {
         invitedByLabel = "ఆహ్వానించినవారు",
         joinAsParentLabel = "పేరెంట్‌గా చేరండి",
         optionalPhoneHintLabel = "ఫోన్ నంబర్ (ఐచ్ఛికం)",
+        optionalEmailHintLabel = "ఇమెయిల్ చిరునామా (ఐచ్ఛికం, తర్వాత సైన్ ఇన్ కోసం)",
         inviteParentTitle = "తల్లిదండ్రులను ఆహ్వానించండి",
         inviteParentSub = "వారు ఈ సర్కిల్‌లో పేరెంట్‌గా చేరడానికి లింక్ పంపండి.",
         shareInviteLinkLabel = "ఆహ్వాన లింక్ పంపండి",
         copyLinkLabel = "లింక్ కాపీ చేయండి",
         copiedLabel = "కాపీ అయింది",
         waitingParentHint = "ఆహ్వాన లింక్ ద్వారా తల్లిదండ్రులు చేరే వరకు వేచి ఉంది",
+        linkedWithParentLabel = "మీ కుటుంబ సర్కిల్‌తో కనెక్ట్ అయ్యారు",
+        checkAgainLabel = "స్థితి తనిఖీ చేయండి",
+        linkCurrentAccountLabel = "ఈ ఖాతాను పేరెంట్‌గా లింక్ చేయండి",
+        switchAccountForInviteLabel = "ఖాతా మార్చండి",
         otpSentEmailHint = "కోడ్ మీ ఇమెయిల్‌కు పంపబడింది",
-        otpSentSmsHint = "కోడ్ SMS ద్వారా పంపబడింది"
+        otpSentSmsHint = "కోడ్ SMS ద్వారా పంపబడింది",
+        greetingTemplate = "నమస్కారం, {name} గారు",
+        privacyTitleTemplate = "ప్రైవసీ మరియు {name}తో పంచుకోవడం",
+        postedToFeedTemplate = "కుటుంబ ఫోటోల్లో పెట్టాం. {name} చూస్తుంది.",
+        consentPausedTemplate = "{name} ప్రైవసీ సెట్టింగ్స్‌లో పంచుకోవడం ఆపారు."
     )
 
     fun forLanguage(language: AppLanguage): LocalizedCopy = when (language) {

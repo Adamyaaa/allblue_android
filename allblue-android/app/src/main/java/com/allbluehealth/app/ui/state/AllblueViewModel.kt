@@ -72,6 +72,8 @@ data class AllblueUiState(
     val inviteInputCode: String = "",
     val invitePreview: ParentInvitePreview? = null,
     val pendingDeepLinkSwitchCode: String? = null,
+    val deepLinkSwitchBusy: Boolean = false,
+    val deepLinkSwitchError: String? = null,
     val familyBackStack: List<FamilyTab> = listOf(FamilyTab.HOME),
     val parentBackStack: List<ParentTab> = listOf(ParentTab.TODAY),
     val navDirection: Int = 1,
@@ -210,6 +212,10 @@ class AllblueViewModel @JvmOverloads constructor(
                 authError = null,
                 authNetworkError = false,
                 userDisplayName = session.user.fullName,
+                parentJoined = if (session.user.role == AppRole.PARENT_ELDER) true else state.parentJoined,
+                pendingDeepLinkSwitchCode = null,
+                deepLinkSwitchBusy = false,
+                deepLinkSwitchError = null,
                 familyName = if (session.user.role == AppRole.FAMILY_NRI) session.user.fullName else state.familyName,
                 familyCity = if (session.user.role == AppRole.FAMILY_NRI && session.user.city.isNotBlank()) {
                     session.user.city
@@ -455,7 +461,13 @@ class AllblueViewModel @JvmOverloads constructor(
         if (extracted.isBlank()) return
         val current = _uiState.value
         if (current.signedIn && !current.authToken.isNullOrBlank()) {
-            _uiState.update { it.copy(pendingDeepLinkSwitchCode = extracted) }
+            _uiState.update {
+                it.copy(
+                    pendingDeepLinkSwitchCode = extracted,
+                    deepLinkSwitchBusy = false,
+                    deepLinkSwitchError = null
+                )
+            }
             return
         }
 
@@ -480,14 +492,54 @@ class AllblueViewModel @JvmOverloads constructor(
                 signedIn = false,
                 authStep = AuthStep.PARENT_INVITE_CODE,
                 inviteInputCode = code,
-                pendingDeepLinkSwitchCode = null
+                pendingDeepLinkSwitchCode = null,
+                deepLinkSwitchBusy = false,
+                deepLinkSwitchError = null
             )
         }
         lookupInvite(code)
     }
 
+    fun acceptInviteWithCurrentAccount() {
+        val code = _uiState.value.pendingDeepLinkSwitchCode ?: return
+        if (_uiState.value.deepLinkSwitchBusy) return
+        val api = remoteApi ?: run {
+            _uiState.update { it.copy(deepLinkSwitchError = "Unable to reach the allblue server right now.") }
+            return
+        }
+        _uiState.update { it.copy(deepLinkSwitchBusy = true, deepLinkSwitchError = null) }
+        scope.launch {
+            try {
+                val session = api.acceptParentInvite(
+                    code = code,
+                    fullName = _uiState.value.userDisplayName.orEmpty(),
+                    city = "",
+                    useCurrentAccount = true
+                )
+                applyAuthenticatedSession(session, loadCircle = true)
+            } catch (e: UnauthorizedException) {
+                clearStoredAuth(e.message)
+            } catch (e: ApiHttpException) {
+                _uiState.update { it.copy(deepLinkSwitchBusy = false, deepLinkSwitchError = e.message) }
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        deepLinkSwitchBusy = false,
+                        deepLinkSwitchError = "Unable to reach the allblue server right now."
+                    )
+                }
+            }
+        }
+    }
+
     fun dismissDeepLinkInviteSwitch() {
-        _uiState.update { it.copy(pendingDeepLinkSwitchCode = null) }
+        _uiState.update {
+            it.copy(
+                pendingDeepLinkSwitchCode = null,
+                deepLinkSwitchBusy = false,
+                deepLinkSwitchError = null
+            )
+        }
     }
 
     fun lookupInvite(overrideCode: String? = null) {
@@ -523,7 +575,12 @@ class AllblueViewModel @JvmOverloads constructor(
         }
     }
 
-    fun acceptParentInvite(fullName: String, city: String, phone: String) {
+    fun acceptParentInvite(
+        fullName: String,
+        city: String,
+        email: String = "",
+        phone: String = ""
+    ) {
         if (_uiState.value.authBusy) return
         val code = _uiState.value.inviteInputCode.trim()
         val trimmedName = fullName.trim()
@@ -551,7 +608,8 @@ class AllblueViewModel @JvmOverloads constructor(
                     code = code,
                     fullName = trimmedName,
                     city = city.trim(),
-                    phone = phone.trim()
+                    phone = phone.trim(),
+                    email = email.trim()
                 )
                 applyAuthenticatedSession(session, loadCircle = true)
             } catch (e: ApiHttpException) {
@@ -667,7 +725,9 @@ class AllblueViewModel @JvmOverloads constructor(
     fun refreshFromServer() {
         val api = remoteApi ?: return
         if (_uiState.value.authToken.isNullOrBlank()) return
-        _uiState.update { it.copy(syncMode = SyncMode.CONNECTING) }
+        if (_uiState.value.syncMode != SyncMode.LIVE_NEON) {
+            _uiState.update { it.copy(syncMode = SyncMode.CONNECTING) }
+        }
         scope.launch {
             try {
                 val payload = api.fetchCircle()

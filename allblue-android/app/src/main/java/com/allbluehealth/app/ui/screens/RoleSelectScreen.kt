@@ -105,7 +105,7 @@ fun RoleSelectScreen(
     onOpenInviteJoin: () -> Unit,
     onUpdateInviteCode: (String) -> Unit,
     onLookupInvite: () -> Unit,
-    onAcceptParentInvite: (fullName: String, city: String, phone: String) -> Unit,
+    onAcceptParentInvite: (fullName: String, city: String, email: String) -> Unit,
     onStepBackAuth: () -> Unit,
     onDemoSignIn: (AppRole) -> Unit,
     modifier: Modifier = Modifier
@@ -352,7 +352,7 @@ private fun AuthCard(
     onCompleteFamilySignup: () -> Unit,
     onUpdateInviteCode: (String) -> Unit,
     onLookupInvite: () -> Unit,
-    onAcceptParentInvite: (fullName: String, city: String, phone: String) -> Unit,
+    onAcceptParentInvite: (fullName: String, city: String, email: String) -> Unit,
     onStepBackAuth: () -> Unit
 ) {
     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -728,7 +728,7 @@ private fun AuthCard(
                         var parentCity by rememberSaveable(preview?.code) {
                             mutableStateOf(preview?.parentCityHint.orEmpty())
                         }
-                        var parentPhone by rememberSaveable(preview?.code) { mutableStateOf("") }
+                        var parentEmail by rememberSaveable(preview?.code) { mutableStateOf("") }
 
                         AuthBackButton(label = copy.backLabel, enabled = !state.authBusy, onClick = onStepBackAuth)
 
@@ -789,12 +789,12 @@ private fun AuthCard(
                         )
 
                         OutlinedTextField(
-                            value = parentPhone,
-                            onValueChange = { parentPhone = it },
-                            label = { Text(copy.optionalPhoneHintLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            value = parentEmail,
+                            onValueChange = { parentEmail = it },
+                            label = { Text(copy.optionalEmailHintLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             placeholder = {
                                 Text(
-                                    text = copy.phoneHint,
+                                    text = copy.emailHint,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     color = AllblueMuted.copy(alpha = 0.72f)
@@ -802,7 +802,7 @@ private fun AuthCard(
                             },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.Phone,
+                                    imageVector = Icons.Rounded.Email,
                                     contentDescription = null,
                                     tint = AllblueMuted
                                 )
@@ -812,11 +812,11 @@ private fun AuthCard(
                             shape = RoundedCornerShape(16.dp),
                             colors = fieldColors,
                             keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Phone,
+                                keyboardType = KeyboardType.Email,
                                 imeAction = ImeAction.Done
                             ),
                             keyboardActions = KeyboardActions(onDone = {
-                                if (parentName.isNotBlank()) onAcceptParentInvite(parentName, parentCity, parentPhone)
+                                if (parentName.isNotBlank()) onAcceptParentInvite(parentName, parentCity, parentEmail)
                             }),
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -831,7 +831,7 @@ private fun AuthCard(
                             label = copy.joinAsParentLabel,
                             busy = state.authBusy,
                             enabled = parentName.isNotBlank() && !state.authBusy,
-                            onClick = { onAcceptParentInvite(parentName, parentCity, parentPhone) }
+                            onClick = { onAcceptParentInvite(parentName, parentCity, parentEmail) }
                         )
                     }
                 }

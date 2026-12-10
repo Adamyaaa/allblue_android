@@ -330,6 +330,8 @@ fun SectionKicker(
 @Composable
 fun PrivacyConsentDialog(
     copy: LocalizedCopy,
+    familyFirstName: String = "",
+    parentFirstName: String = "",
     consent: ParentConsent,
     syncMode: SyncMode = SyncMode.OFFLINE_DEMO,
     onRetrySync: () -> Unit = {},
@@ -351,7 +353,7 @@ fun PrivacyConsentDialog(
         shape = RoundedCornerShape(28.dp),
         title = {
             Text(
-                text = copy.privacyTitle,
+                text = copy.privacyTitleFor(familyFirstName),
                 style = MaterialTheme.typography.titleLarge,
                 color = AllblueInk
             )

@@ -73,6 +73,16 @@ fun FamilyFeedScreen(
             modifier = Modifier.softIn(index = 0)
         )
 
+        if (state.feedPosts.isEmpty()) {
+            AllblueCard(modifier = Modifier.softIn(index = 1)) {
+                Text(
+                    text = "No family moments shared yet. Complete today's blue hour habits to post your first celebration.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = AllblueMuted
+                )
+            }
+        }
+
         state.feedPosts.forEachIndexed { idx, post ->
             val hearted = post.hearts.isNotEmpty()
             val heartScale by animateFloatAsState(

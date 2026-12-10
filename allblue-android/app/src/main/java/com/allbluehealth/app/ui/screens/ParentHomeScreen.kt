@@ -87,6 +87,8 @@ fun ParentHomeScreen(
     val copy = AppCopy.forLanguage(state.language)
     val nextDose = state.nextPendingDose
     val nextVisit = state.nextScheduledVisit
+    val parentFirstName = state.parentName.substringBefore(" ")
+    val familyFirstName = state.familyName.substringBefore(" ")
 
     Column(
         modifier = modifier
@@ -103,15 +105,15 @@ fun ParentHomeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AvatarBadge(
-                initials = "KM",
-                photoRes = AllblueFixtures.PARENT_PHOTO,
-                contentDescription = AllblueFixtures.PARENT_NAME,
+                initials = AllblueFixtures.initialsFor(state.parentName),
+                photoRes = AllblueFixtures.avatarForPerson(state.parentName),
+                contentDescription = state.parentName,
                 size = 58.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
-                    text = copy.parentGreeting,
+                    text = copy.greetingFor(parentFirstName),
                     style = MaterialTheme.typography.headlineLarge,
                     color = AllblueInk
                 )
@@ -223,7 +225,7 @@ fun ParentHomeScreen(
                 Column {
                     Spacer(modifier = Modifier.height(12.dp))
                     StatusPill(
-                        text = copy.postedToFeed,
+                        text = copy.postedToFeedFor(familyFirstName),
                         backgroundColor = AllblueOkSoft,
                         textColor = AllblueOk
                     )
@@ -292,7 +294,7 @@ fun ParentHomeScreen(
                 Icon(imageVector = Icons.Rounded.Lock, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = copy.privacyTitle,
+                    text = copy.privacyTitleFor(familyFirstName),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
                 )

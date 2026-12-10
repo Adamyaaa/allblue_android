@@ -63,11 +63,14 @@ fun FamilyHomeScreen(
     onOpenMeds: () -> Unit,
     onOpenVisits: () -> Unit,
     onInviteParent: () -> Unit = {},
+    onRefreshCircle: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val copy = AppCopy.forLanguage(state.language)
-    val latestVitals = state.vitals.lastOrNull() ?: AllblueFixtures.vitals.last()
-    val latestNote = state.notes.firstOrNull() ?: AllblueFixtures.notes.first()
+    val isLive = !state.authToken.isNullOrBlank()
+    val latestVitals = state.vitals.lastOrNull() ?: if (!isLive) AllblueFixtures.vitals.last() else null
+    val latestNote = state.notes.firstOrNull() ?: if (!isLive) AllblueFixtures.notes.first() else null
+    val parentFirstName = state.parentName.substringBefore(" ")
     val nextVisit = state.nextScheduledVisit
     val takenCount = state.doses.count { it.isTaken }
     val totalDoses = state.doses.size
@@ -96,9 +99,9 @@ fun FamilyHomeScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     AvatarBadge(
-                        initials = "KM",
-                        photoRes = AllblueFixtures.PARENT_PHOTO,
-                        contentDescription = AllblueFixtures.PARENT_NAME,
+                        initials = AllblueFixtures.initialsFor(state.parentName),
+                        photoRes = AllblueFixtures.avatarForPerson(state.parentName),
+                        contentDescription = state.parentName,
                         size = 54.dp
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -146,7 +149,11 @@ fun FamilyHomeScreen(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = copy.inviteParentTitle,
+                            text = if (state.parentJoined) {
+                                "${state.parentName} · ${copy.linkedWithParentLabel}"
+                            } else {
+                                copy.inviteParentTitle
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             color = AllblueInk
                         )
@@ -157,16 +164,47 @@ fun FamilyHomeScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    Button(
-                        onClick = onInviteParent,
+                    if (state.parentJoined) {
+                        OutlinedButton(
+                            onClick = onInviteParent,
+                            shape = CircleShape,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = copy.shareInviteLinkLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = onInviteParent,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = AllbluePrimary),
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text(
+                                text = copy.shareInviteLinkLabel,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                if (!state.parentJoined) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onRefreshCircle,
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = AllbluePrimary),
-                        modifier = Modifier.heightIn(min = 48.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
                     ) {
                         Text(
-                            text = copy.shareInviteLinkLabel,
+                            text = copy.checkAgainLabel,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            color = AllbluePrimary
                         )
                     }
                 }
@@ -179,32 +217,60 @@ fun FamilyHomeScreen(
             borderColor = AllblueNavy,
             shadowElevation = 6.dp
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AvatarBadge(
-                    initials = "AR",
-                    photoRes = latestNote.authorPhotoRes,
-                    contentDescription = latestNote.author,
-                    size = 42.dp
+            if (latestNote != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AvatarBadge(
+                        initials = AllblueFixtures.initialsFor(latestNote.author),
+                        photoRes = latestNote.authorPhotoRes,
+                        contentDescription = latestNote.author,
+                        size = 42.dp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    SectionKicker(
+                        text = "Today's check-in · ${latestNote.author}",
+                        color = Color(0xFF8FBCEB)
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = if (state.consent.careNotes) latestNote.title else copy.privacyLabel,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontSize = 20.sp,
+                    color = Color.White
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (state.consent.careNotes) latestNote.body else copy.consentPausedHintFor(parentFirstName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFC9D7F2)
+                )
+            } else {
                 SectionKicker(
-                    text = "Today's check-in · ${latestNote.author}",
+                    text = "Care circle check-in",
                     color = Color(0xFF8FBCEB)
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = if (state.parentJoined) {
+                        "${state.parentName} is connected"
+                    } else {
+                        "Ready for ${state.parentName} to join"
+                    },
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontSize = 20.sp,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (state.parentJoined) {
+                        "Care notes from ${state.fhmName} and daily updates will appear here."
+                    } else {
+                        "Share the invite link above so ${state.parentName} can link to your circle."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFC9D7F2)
+                )
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = if (state.consent.careNotes) latestNote.title else copy.privacyLabel,
-                style = MaterialTheme.typography.headlineSmall,
-                fontSize = 20.sp,
-                color = Color.White
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = if (state.consent.careNotes) latestNote.body else copy.consentPausedHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFC9D7F2)
-            )
         }
 
         if (nextVisit != null) {
@@ -255,7 +321,9 @@ fun FamilyHomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SectionKicker(text = "Latest vitals · ${latestVitals.dateLabel}")
+                SectionKicker(
+                    text = if (latestVitals != null) "Latest vitals · ${latestVitals.dateLabel}" else "Latest vitals"
+                )
                 Text(
                     text = "View health",
                     fontSize = 13.sp,
@@ -264,7 +332,13 @@ fun FamilyHomeScreen(
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
-            if (state.consent.vitals) {
+            if (!state.consent.vitals) {
+                Text(
+                    text = copy.consentPausedHintFor(parentFirstName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllblueMuted
+                )
+            } else if (latestVitals != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -283,7 +357,7 @@ fun FamilyHomeScreen(
                 }
             } else {
                 Text(
-                    text = copy.consentPausedHint,
+                    text = "No vitals logged yet. Readings from ${state.fhmName} will appear here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AllblueMuted
                 )
@@ -303,10 +377,12 @@ fun FamilyHomeScreen(
                     SectionKicker(text = copy.medTime)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (state.consent.medicines) {
-                            "$takenCount of $totalDoses doses logged today"
+                        text = if (!state.consent.medicines) {
+                            copy.consentPausedHintFor(parentFirstName)
+                        } else if (totalDoses == 0) {
+                            "No medicines scheduled yet"
                         } else {
-                            copy.consentPausedHint
+                            "$takenCount of $totalDoses doses logged today"
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = AllblueInk

@@ -55,6 +55,7 @@ fun HealthRecordsScreen(
     modifier: Modifier = Modifier
 ) {
     val copy = AppCopy.forLanguage(state.language)
+    val parentFirstName = state.parentName.substringBefore(" ")
 
     Column(
         modifier = modifier
@@ -74,12 +75,20 @@ fun HealthRecordsScreen(
         AllblueCard(modifier = Modifier.softIn(index = 1)) {
             SectionKicker(text = "Watched conditions")
             Spacer(modifier = Modifier.height(10.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                state.parentConditions.forEach { condition ->
-                    StatusPill(text = condition)
+            if (state.parentConditions.isEmpty()) {
+                Text(
+                    text = "No chronic conditions logged yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllblueMuted
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    state.parentConditions.forEach { condition ->
+                        StatusPill(text = condition)
+                    }
                 }
             }
         }
@@ -89,7 +98,13 @@ fun HealthRecordsScreen(
             Spacer(modifier = Modifier.height(10.dp))
             if (!state.consent.vitals) {
                 Text(
-                    text = copy.consentPausedHint,
+                    text = copy.consentPausedHintFor(parentFirstName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllblueMuted
+                )
+            } else if (state.vitals.isEmpty()) {
+                Text(
+                    text = "No vitals logged yet. Readings from ${state.fhmName} will appear here.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AllblueMuted
                 )
@@ -152,6 +167,16 @@ fun HealthRecordsScreen(
                 .softIn(index = 3)
         )
 
+        if (state.reports.isEmpty()) {
+            AllblueCard(modifier = Modifier.softIn(index = 4)) {
+                Text(
+                    text = "No lab reports uploaded yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllblueMuted
+                )
+            }
+        }
+
         state.reports.forEachIndexed { i, report ->
             AllblueCard(modifier = Modifier.softIn(index = 4 + i)) {
                 Row(
@@ -195,7 +220,15 @@ fun HealthRecordsScreen(
         if (!state.consent.careNotes) {
             AllblueCard {
                 Text(
-                    text = copy.consentPausedHint,
+                    text = copy.consentPausedHintFor(parentFirstName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllblueMuted
+                )
+            }
+        } else if (state.notes.isEmpty()) {
+            AllblueCard {
+                Text(
+                    text = "No visit notes yet.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AllblueMuted
                 )

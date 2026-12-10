@@ -53,11 +53,12 @@ async function loadCircleForUser(db: ReturnType<typeof getDb>, auth: AuthContext
     })
     .from(circleMembers)
     .innerJoin(users, eq(circleMembers.userId, users.id))
-    .where(eq(circleMembers.circleId, circle.id));
+    .where(eq(circleMembers.circleId, circle.id))
+    .orderBy(asc(circleMembers.id));
 
   const parent =
     (auth.role === "parent" ? members.find((m) => m.userId === auth.userId) : null) ??
-    members.find((m) => m.role === "parent");
+    members.filter((m) => m.role === "parent").at(-1);
   const family =
     (auth.role === "family" ? members.find((m) => m.userId === auth.userId) : null) ??
     members.find((m) => m.role === "family");
@@ -600,6 +601,9 @@ export function createCircleRouter() {
       if (latest && latest.status !== "resolved") {
         return c.json({ ok: true, status: latest.status });
       }
+      const fhmFirst = ctx.fhm?.fullName.split(" ")[0] || "Ananya";
+      const familyFirst = ctx.family?.fullName.split(" ")[0] || "your family";
+      const deskCity = ctx.parent?.city || ctx.circle.city || "Care";
       const [created] = await db
         .insert(sosEvents)
         .values({
@@ -608,7 +612,7 @@ export function createCircleRouter() {
           triggeredByUserId: auth.userId,
           responderUserId: ctx.fhm?.userId ?? null,
           status: "dispatched",
-          note: "Alert sent to Ananya, the Hyderabad desk, and Priya.",
+          note: `Alert sent to ${fhmFirst}, the ${deskCity} desk, and ${familyFirst}.`,
         })
         .returning();
       return c.json({ ok: true, status: created.status });

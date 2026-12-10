@@ -52,6 +52,7 @@ fun MedicinesScreen(
     modifier: Modifier = Modifier
 ) {
     val copy = AppCopy.forLanguage(state.language)
+    val parentFirstName = state.parentName.substringBefore(" ")
     val grouped = MedSlot.entries.associateWith { slot ->
         state.doses.filter { it.slot == slot }
     }
@@ -82,7 +83,15 @@ fun MedicinesScreen(
         if (!elderMode && !state.consent.medicines) {
             AllblueCard(modifier = Modifier.softIn(index = 1)) {
                 Text(
-                    text = copy.consentPausedHint,
+                    text = copy.consentPausedHintFor(parentFirstName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllblueMuted
+                )
+            }
+        } else if (state.doses.isEmpty()) {
+            AllblueCard(modifier = Modifier.softIn(index = 1)) {
+                Text(
+                    text = "No daily medicines scheduled yet.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AllblueMuted
                 )

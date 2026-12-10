@@ -231,12 +231,42 @@ class AllblueViewModelTest {
         assertEquals(AuthStep.PARENT_INVITE_CODE, vm.uiState.value.authStep)
 
         vm.lookupInvite("AB7K9M2P")
-        vm.acceptParentInvite(fullName = "Kamala Mehta", city = "Hyderabad", phone = "+919876544120")
+        vm.acceptParentInvite(
+            fullName = "Kamala Mehta",
+            city = "Hyderabad",
+            email = "kamala.mehta@example.com",
+            phone = "+919876544120"
+        )
 
         assertTrue(vm.uiState.value.signedIn)
         assertEquals(AppRole.PARENT_ELDER, vm.uiState.value.role)
         assertEquals("Kamala Mehta", vm.uiState.value.userDisplayName)
         assertEquals("tok-parent-invite", store.getToken())
+        assertEquals("kamala.mehta@example.com", fakeApi.lastAcceptedEmail)
+    }
+
+    @Test
+    fun `signed-in user can link current account directly to family invite`() {
+        val store = InMemorySessionStore()
+        val fakeApi = FakeAuthRemoteApi()
+        val vm = AllblueViewModel(
+            remoteApi = fakeApi,
+            sessionStore = store,
+            ioScope = CoroutineScope(Dispatchers.Unconfined)
+        )
+
+        vm.demoSignIn(AppRole.FAMILY_NRI)
+        assertTrue(vm.uiState.value.signedIn)
+
+        vm.handleDeepLinkInvite("https://allblue-android.onrender.com/invite?code=AB7K9M2P")
+        assertEquals("AB7K9M2P", vm.uiState.value.pendingDeepLinkSwitchCode)
+
+        vm.acceptInviteWithCurrentAccount()
+        assertTrue(vm.uiState.value.signedIn)
+        assertEquals(AppRole.PARENT_ELDER, vm.uiState.value.role)
+        assertTrue(vm.uiState.value.parentJoined)
+        assertNull(vm.uiState.value.pendingDeepLinkSwitchCode)
+        assertTrue(fakeApi.lastAcceptUsedCurrentAccount)
     }
 
     @Test
@@ -335,6 +365,8 @@ private class FakeAuthRemoteApi(
 ) : AllblueRemoteApi {
     var currentToken: String? = null
     var logoutCalled: Boolean = false
+    var lastAcceptedEmail: String? = null
+    var lastAcceptUsedCurrentAccount: Boolean = false
 
     override fun setAuthToken(token: String?) {
         currentToken = token
@@ -408,12 +440,17 @@ private class FakeAuthRemoteApi(
         city: String,
         phone: String,
         email: String,
-        deviceLabel: String
-    ): AuthSessionResult = AuthSessionResult(
-        token = "tok-parent-invite",
-        circleId = 1L,
-        user = AuthUserSummary(9L, fullName, AppRole.PARENT_ELDER, city, AppLanguage.EN)
-    )
+        deviceLabel: String,
+        useCurrentAccount: Boolean
+    ): AuthSessionResult {
+        lastAcceptedEmail = email
+        lastAcceptUsedCurrentAccount = useCurrentAccount
+        return AuthSessionResult(
+            token = "tok-parent-invite",
+            circleId = 1L,
+            user = AuthUserSummary(9L, fullName.ifBlank { "Kamala Mehta" }, AppRole.PARENT_ELDER, city, AppLanguage.EN)
+        )
+    }
 
     override suspend fun demoLogin(role: AppRole, deviceLabel: String): AuthSessionResult {
         if (demoForbiddenError != null) throw ApiHttpException(403, demoForbiddenError)
