@@ -98,7 +98,6 @@ import com.allbluehealth.app.ui.theme.AllblueWash
 fun RoleSelectScreen(
     state: AllblueUiState,
     onSelectLanguage: (AppLanguage) -> Unit,
-    onUpdatePhone: (String) -> Unit,
     onUpdateEmail: (String) -> Unit,
     onRequestOtp: () -> Unit,
     onVerifyOtp: (String) -> Unit,
@@ -202,7 +201,6 @@ fun RoleSelectScreen(
                 onSignupParentNameChange = { signupParentName = it },
                 signupParentCity = signupParentCity,
                 onSignupParentCityChange = { signupParentCity = it },
-                onUpdatePhone = onUpdatePhone,
                 onUpdateEmail = onUpdateEmail,
                 onRequestOtp = {
                     otpCode = ""
@@ -348,7 +346,6 @@ private fun AuthCard(
     onSignupParentNameChange: (String) -> Unit,
     signupParentCity: String,
     onSignupParentCityChange: (String) -> Unit,
-    onUpdatePhone: (String) -> Unit,
     onUpdateEmail: (String) -> Unit,
     onRequestOtp: () -> Unit,
     onVerifyOtp: () -> Unit,
@@ -399,65 +396,6 @@ private fun AuthCard(
                             style = MaterialTheme.typography.titleLarge,
                             color = AllblueInk
                         )
-
-                        OutlinedTextField(
-                            value = state.authPhoneInput,
-                            onValueChange = onUpdatePhone,
-                            label = {
-                                Text(
-                                    text = copy.phoneLabel,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            placeholder = {
-                                Text(
-                                    text = copy.phoneHint,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = AllblueMuted.copy(alpha = 0.72f)
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Phone,
-                                    contentDescription = null,
-                                    tint = AllblueMuted
-                                )
-                            },
-                            singleLine = true,
-                            enabled = !state.authBusy,
-                            shape = RoundedCornerShape(16.dp),
-                            colors = fieldColors,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Phone,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(onDone = { onRequestOtp() }),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = AllblueBorder)
-                            Surface(
-                                shape = CircleShape,
-                                color = AllblueGround,
-                                border = BorderStroke(1.dp, AllblueBorder)
-                            ) {
-                                Text(
-                                    text = copy.orLabel.uppercase(),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = AllblueMuted,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
-                            }
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = AllblueBorder)
-                        }
 
                         OutlinedTextField(
                             value = state.authEmailInput,

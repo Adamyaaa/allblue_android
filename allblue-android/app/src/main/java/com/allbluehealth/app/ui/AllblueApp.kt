@@ -214,7 +214,6 @@ fun AllblueApp(
                 RoleSelectScreen(
                     state = state,
                     onSelectLanguage = viewModel::selectLanguage,
-                    onUpdatePhone = viewModel::updateAuthPhone,
                     onUpdateEmail = viewModel::updateAuthEmail,
                     onRequestOtp = viewModel::requestOtp,
                     onVerifyOtp = viewModel::verifyOtp,

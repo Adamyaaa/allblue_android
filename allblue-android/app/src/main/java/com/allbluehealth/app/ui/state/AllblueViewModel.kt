@@ -282,7 +282,7 @@ class AllblueViewModel @JvmOverloads constructor(
         if (_uiState.value.authBusy) return
         val identifier = _uiState.value.authIdentifier.trim()
         if (identifier.isEmpty()) {
-            _uiState.update { it.copy(authError = "Enter your phone number or email address.") }
+            _uiState.update { it.copy(authError = "Enter your email address.") }
             return
         }
         val api = remoteApi ?: run {
