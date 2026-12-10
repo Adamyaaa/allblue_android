@@ -30,7 +30,8 @@ In `allblue-backend/.env`:
 - `DATABASE_URL` — Pooled Neon Postgres connection string (required)
 - `DIRECT_DATABASE_URL` — Direct Neon Postgres connection string for `npm run db:migrate` / `npm run db:setup`
 - `AUTH_SECRET` — Optional HMAC secret for short-lived signup tickets (defaults to a hash of `DATABASE_URL` in dev)
-- `RESEND_API_KEY` — Resend API key for real Email OTP delivery (`https://resend.com/api-keys`)
+- `BREVO_API_KEY` & `BREVO_SENDER_EMAIL` — Brevo transactional API key + verified sender email (`BREVO_SENDER_NAME` defaults to `allblue`)
+- `RESEND_API_KEY` — Resend API key for real Email OTP delivery (`https://resend.com/api-keys`, fallback if `BREVO_API_KEY` is unset)
 - `RESEND_FROM_EMAIL` — Verified sender address (defaults to `allblue <onboarding@resend.dev>`)
 - `MSG91_AUTHKEY` & `MSG91_TEMPLATE_ID` — MSG91 credentials for India `+91` SMS OTP delivery
 - `AUTH_DEV_EXPOSE_OTP` — In non-production dev, returns `devCode` automatically when no live email/SMS provider delivered the OTP (or set to `"true"` to also echo `devCode` alongside live delivery)
