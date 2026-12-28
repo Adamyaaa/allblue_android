@@ -7,13 +7,42 @@ import { createAuthRouter } from "./routes/auth.js";
 import { createCircleRouter } from "./routes/circle.js";
 import { createInvitesRouter, createInviteWebRouter } from "./routes/invites.js";
 
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  "https://allbluehealth.com",
+  "https://www.allbluehealth.com",
+  "https://allblue-android.onrender.com",
+]);
+
+function resolveAllowedOrigin(origin: string): string | null {
+  if (!origin) return null;
+  const configured = (process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (configured.includes(origin) || DEFAULT_ALLOWED_ORIGINS.has(origin)) {
+    return origin;
+  }
+  if (
+    process.env.NODE_ENV !== "production" &&
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+  ) {
+    return origin;
+  }
+  return null;
+}
+
 const app = new Hono();
 
-app.use("*", cors());
+app.use(
+  "*",
+  cors({
+    origin: (origin) => resolveAllowedOrigin(origin),
+  })
+);
 
 app.onError((err, c) => {
   console.error("[allblue-backend] error:", err);
-  return c.json({ error: err.message || "Internal server error" }, 500);
+  return c.json({ error: "Internal server error" }, 500);
 });
 
 app.get("/health", async (c) => {

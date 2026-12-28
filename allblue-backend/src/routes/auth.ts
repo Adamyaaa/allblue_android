@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import {
   authChallenges,
   authSessions,
@@ -24,6 +24,29 @@ import { type AuthEnv, requireAuth } from "../middleware/auth.js";
 
 const CONSUMER_ROLES = new Set(["family", "parent"]);
 const MAX_OTP_ATTEMPTS = 5;
+const OTP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const OTP_MAX_PER_WINDOW = 5;
+const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
+const VALID_LANGS = new Set(["en", "hi", "te"]);
+
+function serializeUser(u: {
+  id: number;
+  fullName: string;
+  role: string;
+  city: string | null;
+  preferredLang: string;
+  email: string | null;
+  phone: string | null;
+}) {
+  return {
+    id: u.id,
+    fullName: u.fullName,
+    role: u.role,
+    city: u.city,
+    preferredLang: u.preferredLang,
+    hasRecoveryContact: Boolean(u.email || u.phone),
+  };
+}
 
 async function findUserByIdentifier(
   db: ReturnType<typeof getDb>,
@@ -118,22 +141,55 @@ export function createAuthRouter() {
   const app = new Hono<AuthEnv>();
 
   app.post("/request-otp", async (c) => {
-    const body = await c.req.json<{ identifier?: string }>().catch(() => ({ identifier: "" }));
+    const body = await c.req.json<{ identifier?: string }>().catch(() => null);
+    if (!body) {
+      return c.json({ error: "Invalid request body." }, 400);
+    }
     const parsed = normalizeIdentifier(body.identifier || "");
     if (!parsed) {
       return c.json({ error: "Enter a valid phone number or email address." }, 400);
     }
 
-    const code = generateOtpCode();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     const db = getDb();
+    const now = Date.now();
+    const recentChallenges = await db
+      .select({ createdAt: authChallenges.createdAt })
+      .from(authChallenges)
+      .where(
+        and(
+          eq(authChallenges.identifier, parsed.identifier),
+          gt(authChallenges.createdAt, new Date(now - OTP_RATE_LIMIT_WINDOW_MS))
+        )
+      )
+      .orderBy(desc(authChallenges.createdAt))
+      .limit(OTP_MAX_PER_WINDOW);
 
-    await db.insert(authChallenges).values({
-      identifier: parsed.identifier,
-      channel: parsed.channel,
-      codeHash: sha256Hex(code),
-      expiresAt,
-    });
+    const latest = recentChallenges[0];
+    if (latest && now - latest.createdAt.getTime() < OTP_RESEND_COOLDOWN_MS) {
+      return c.json({ error: "Please wait a moment before requesting another code." }, 429);
+    }
+    if (recentChallenges.length >= OTP_MAX_PER_WINDOW) {
+      return c.json({ error: "Too many codes requested. Please try again in 15 minutes." }, 429);
+    }
+
+    const code = generateOtpCode();
+    const expiresAt = new Date(now + 10 * 60 * 1000);
+
+    // Expire any older unconsumed codes for this identifier so only the latest works.
+    await db
+      .update(authChallenges)
+      .set({ consumedAt: new Date() })
+      .where(and(eq(authChallenges.identifier, parsed.identifier), isNull(authChallenges.consumedAt)));
+
+    const [insertedChallenge] = await db
+      .insert(authChallenges)
+      .values({
+        identifier: parsed.identifier,
+        channel: parsed.channel,
+        codeHash: sha256Hex(code),
+        expiresAt,
+      })
+      .returning({ id: authChallenges.id });
 
     let delivery;
     try {
@@ -143,6 +199,7 @@ export function createAuthRouter() {
         code,
       });
     } catch (err) {
+      await db.delete(authChallenges).where(eq(authChallenges.id, insertedChallenge.id)).catch(() => {});
       const msg = err instanceof Error ? err.message : "Failed to send verification code.";
       return c.json({ error: msg }, 502);
     }
@@ -198,17 +255,38 @@ export function createAuthRouter() {
 
     const submittedHash = sha256Hex(code);
     if (!safeEqualHex(submittedHash, challenge.codeHash)) {
-      await db
+      const [incremented] = await db
         .update(authChallenges)
-        .set({ attempts: challenge.attempts + 1 })
-        .where(eq(authChallenges.id, challenge.id));
+        .set({ attempts: sql`${authChallenges.attempts} + 1` })
+        .where(
+          and(
+            eq(authChallenges.id, challenge.id),
+            isNull(authChallenges.consumedAt),
+            lt(authChallenges.attempts, MAX_OTP_ATTEMPTS)
+          )
+        )
+        .returning({ attempts: authChallenges.attempts });
+      if (!incremented) {
+        return c.json({ error: "Too many attempts. Request a new code." }, 429);
+      }
       return c.json({ error: "Incorrect code. Please check and try again." }, 401);
     }
 
-    await db
+    const [consumed] = await db
       .update(authChallenges)
       .set({ consumedAt: new Date() })
-      .where(eq(authChallenges.id, challenge.id));
+      .where(
+        and(
+          eq(authChallenges.id, challenge.id),
+          isNull(authChallenges.consumedAt),
+          lt(authChallenges.attempts, MAX_OTP_ATTEMPTS)
+        )
+      )
+      .returning({ id: authChallenges.id });
+
+    if (!consumed) {
+      return c.json({ error: "Code expired or not found. Request a new code." }, 400);
+    }
 
     const existingUser = await findUserByIdentifier(db, parsed.channel, parsed.identifier);
 
@@ -248,13 +326,7 @@ export function createAuthRouter() {
       needsProfile: false,
       token,
       circleId,
-      user: {
-        id: existingUser.id,
-        fullName: existingUser.fullName,
-        role: existingUser.role,
-        city: existingUser.city,
-        preferredLang: existingUser.preferredLang,
-      },
+      user: serializeUser(existingUser),
     });
   });
 
@@ -359,20 +431,18 @@ export function createAuthRouter() {
         ok: true,
         token,
         circleId,
-        user: {
-          id: user.id,
-          fullName: user.fullName,
-          role: user.role,
-          city: user.city,
-          preferredLang: user.preferredLang,
-        },
+        user: serializeUser(user),
       },
       alreadyExisted ? 200 : 201
     );
   });
 
   app.post("/demo-login", async (c) => {
-    if (process.env.ALLOW_DEMO_AUTH === "false") {
+    const isProd = process.env.NODE_ENV === "production";
+    const demoAllowed = isProd
+      ? process.env.ALLOW_DEMO_AUTH === "true"
+      : process.env.ALLOW_DEMO_AUTH !== "false";
+    if (!demoAllowed) {
       return c.json({ error: "Demo sign-in is disabled in this environment." }, 403);
     }
 
@@ -399,13 +469,7 @@ export function createAuthRouter() {
       ok: true,
       token,
       circleId,
-      user: {
-        id: demoUser.id,
-        fullName: demoUser.fullName,
-        role: demoUser.role,
-        city: demoUser.city,
-        preferredLang: demoUser.preferredLang,
-      },
+      user: serializeUser(demoUser),
     });
   });
 
@@ -420,8 +484,24 @@ export function createAuthRouter() {
         role: auth.role,
         city: auth.city,
         preferredLang: auth.preferredLang,
+        hasRecoveryContact: Boolean(auth.email || auth.phone),
       },
     });
+  });
+
+  app.post("/language", requireAuth, async (c) => {
+    const auth = c.get("auth");
+    const body = await c.req.json<{ language?: string }>().catch(() => null);
+    const lang = body?.language?.trim().toLowerCase() || "";
+    if (!VALID_LANGS.has(lang)) {
+      return c.json({ error: "Invalid language (expected en, hi, or te)." }, 400);
+    }
+    const db = getDb();
+    await db
+      .update(users)
+      .set({ preferredLang: lang, updatedAt: new Date() })
+      .where(eq(users.id, auth.userId));
+    return c.json({ ok: true, preferredLang: lang });
   });
 
   app.post("/logout", requireAuth, async (c) => {

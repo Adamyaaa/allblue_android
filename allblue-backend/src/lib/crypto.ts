@@ -58,8 +58,18 @@ export function normalizeInviteCode(raw: string): string | null {
   return cleaned.length >= 6 && cleaned.length <= 16 ? cleaned : null;
 }
 
+let warnedMissingAuthSecret = false;
+
 function getSigningSecret(): string {
-  return process.env.AUTH_SECRET || sha256Hex(process.env.DATABASE_URL || "allblue-dev-secret");
+  const configured = process.env.AUTH_SECRET?.trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production" && !warnedMissingAuthSecret) {
+    warnedMissingAuthSecret = true;
+    console.warn(
+      "[allblue-backend] AUTH_SECRET is not set in production; falling back to DATABASE_URL hash."
+    );
+  }
+  return sha256Hex(process.env.DATABASE_URL || "allblue-dev-secret");
 }
 
 export function signSignupTicket(identifier: string, channel: "phone" | "email"): string {

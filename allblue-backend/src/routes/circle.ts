@@ -109,7 +109,7 @@ export function createCircleRouter() {
         .select()
         .from(vitals)
         .where(eq(vitals.parentId, parentId))
-        .orderBy(asc(vitals.recordedAt))
+        .orderBy(desc(vitals.recordedAt))
         .limit(10),
       db.select().from(labReports).where(eq(labReports.parentId, parentId)).orderBy(asc(labReports.id)),
       db
@@ -160,7 +160,8 @@ export function createCircleRouter() {
     const isParent = auth.role === "parent";
     const visibleMeds = isParent || consent.medicines ? meds : [];
     const visibleLogs = isParent || consent.medicines ? todayLogs : [];
-    const visibleVitals = isParent || consent.vitals ? vitalRows : [];
+    const visibleVitals = isParent || consent.vitals ? [...vitalRows].reverse() : [];
+    const visibleReports = isParent || consent.vitals ? reportRows : [];
     const visibleNotes = isParent || consent.careNotes ? noteRows : [];
     const visiblePosts = isParent || consent.photos ? postRows : [];
 
@@ -186,8 +187,11 @@ export function createCircleRouter() {
     }
 
     const activeSos = activeSosRows[0];
+    const resolvedRef = activeSos?.resolvedAt ?? activeSos?.startedAt;
     const sosStatus =
-      activeSos && (activeSos.status !== "resolved" || Date.now() - activeSos.startedAt.getTime() < 5 * 60 * 1000)
+      activeSos &&
+      (activeSos.status !== "resolved" ||
+        (resolvedRef && Date.now() - resolvedRef.getTime() < 5 * 60 * 1000))
         ? activeSos.status
         : "idle";
 
@@ -202,7 +206,7 @@ export function createCircleRouter() {
           ? {
               id: ctx.fhm.userId,
               name: ctx.fhm.fullName,
-              phone: ctx.fhm.phone ?? "+91 98765 44120",
+              phone: ctx.fhm.phone ?? null,
               role: "Paramedic · Family Health Manager",
             }
           : null,
@@ -210,7 +214,7 @@ export function createCircleRouter() {
       family: {
         id: ctx.family?.userId ?? auth.userId,
         name: ctx.family?.fullName ?? auth.fullName,
-        city: ctx.family?.city ?? "Singapore",
+        city: ctx.family?.city ?? "",
       },
       parent: {
         id: parentId,
@@ -239,7 +243,7 @@ export function createCircleRouter() {
         weightKg: Number(v.weightKg ?? "60.0"),
         recordedAt: v.recordedAt.toISOString(),
       })),
-      reports: reportRows.map((r) => ({
+      reports: visibleReports.map((r) => ({
         id: r.id,
         name: r.name,
         status: r.status,
@@ -264,7 +268,7 @@ export function createCircleRouter() {
         includedInPlan: v.includedInPlan,
       })),
       habits: {
-        water: habitRow?.water ?? true,
+        water: habitRow?.water ?? false,
         walk: habitRow?.walk ?? false,
         stretch: habitRow?.stretch ?? false,
         celebrated: habitRow?.celebrated ?? false,
@@ -290,9 +294,14 @@ export function createCircleRouter() {
 
   app.post("/meds/toggle", async (c) => {
     const auth = c.get("auth");
-    const body = await c.req.json<{ medicationId: number; slot: string; taken?: boolean }>();
+    const body = await c.req
+      .json<{ medicationId?: number; slot?: string; taken?: boolean }>()
+      .catch(() => null);
+    if (!body) {
+      return c.json({ error: "Invalid request body" }, 400);
+    }
 
-    const slot = body.slot?.toLowerCase();
+    const slot = body.slot?.toLowerCase() ?? "";
     if (!body.medicationId || !VALID_SLOTS.has(slot)) {
       return c.json({ error: "Invalid medicationId or slot" }, 400);
     }
@@ -351,7 +360,10 @@ export function createCircleRouter() {
 
   app.post("/habits/toggle", async (c) => {
     const auth = c.get("auth");
-    const body = await c.req.json<{ habit: string }>();
+    const body = await c.req.json<{ habit?: string }>().catch(() => null);
+    if (!body) {
+      return c.json({ error: "Invalid request body" }, 400);
+    }
     const habit = body.habit?.toLowerCase();
     if (!habit || !VALID_HABITS.has(habit)) {
       return c.json({ error: "Invalid habit (expected water, walk, or stretch)" }, 400);
@@ -369,7 +381,7 @@ export function createCircleRouter() {
       .limit(1);
 
     const current = {
-      water: existing?.water ?? true,
+      water: existing?.water ?? false,
       walk: existing?.walk ?? false,
       stretch: existing?.stretch ?? false,
       celebrated: existing?.celebrated ?? false,
@@ -408,7 +420,7 @@ export function createCircleRouter() {
 
     let bloomPost = null;
     if (shouldCelebrate) {
-      const firstName = ctx.parent?.fullName.split(" ")[0] || "Kamala";
+      const firstName = ctx.parent?.fullName.split(" ")[0] || "Parent";
       const [inserted] = await db
         .insert(feedPosts)
         .values({
@@ -432,7 +444,10 @@ export function createCircleRouter() {
       return c.json({ error: "Only the parent account can change sharing consent." }, 403);
     }
 
-    const body = await c.req.json<{ field: string; value?: boolean }>();
+    const body = await c.req.json<{ field?: string; value?: boolean }>().catch(() => null);
+    if (!body?.field) {
+      return c.json({ error: "Invalid request body" }, 400);
+    }
     const db = getDb();
 
     const [existing] = await db
@@ -497,37 +512,51 @@ export function createCircleRouter() {
 
   app.post("/visits", async (c) => {
     const auth = c.get("auth");
-    const body = await c.req.json<{
-      serviceName: string;
-      category?: string;
-      kind?: string;
-      providerLabel: string;
-      priceUsd?: number;
-      scheduledAt?: string;
-    }>();
+    const body = await c.req
+      .json<{
+        serviceName?: string;
+        category?: string;
+        kind?: string;
+        providerLabel?: string;
+        priceUsd?: number;
+        scheduledAt?: string;
+      }>()
+      .catch(() => null);
 
-    if (!body.serviceName || !body.providerLabel) {
+    const serviceName = body?.serviceName?.trim() || "";
+    const providerLabel = body?.providerLabel?.trim() || "";
+    if (!serviceName || !providerLabel) {
       return c.json({ error: "serviceName and providerLabel are required" }, 400);
+    }
+
+    const rawPrice = body?.priceUsd ?? 0;
+    if (typeof rawPrice !== "number" || !Number.isFinite(rawPrice) || rawPrice < 0) {
+      return c.json({ error: "priceUsd must be a non-negative number" }, 400);
+    }
+
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const scheduledDate = body?.scheduledAt ? new Date(body.scheduledAt) : tomorrow;
+    if (Number.isNaN(scheduledDate.getTime())) {
+      return c.json({ error: "Invalid scheduledAt timestamp" }, 400);
     }
 
     const db = getDb();
     const ctx = await loadCircleForUser(db, auth);
     const parentId = ctx.parent?.userId ?? auth.userId;
-    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
     const [created] = await db
       .insert(careVisits)
       .values({
         circleId: ctx.circle.id,
         parentId,
-        serviceName: body.serviceName,
-        category: body.category ?? "Extra",
-        kind: body.kind ?? "extra",
-        providerLabel: body.providerLabel,
-        scheduledAt: body.scheduledAt ? new Date(body.scheduledAt) : tomorrow,
+        serviceName,
+        category: body?.category ?? "Extra",
+        kind: body?.kind ?? "extra",
+        providerLabel,
+        scheduledAt: scheduledDate,
         status: "scheduled",
         includedInPlan: false,
-        priceUsd: String(body.priceUsd ?? 0),
+        priceUsd: String(rawPrice),
       })
       .returning();
 
@@ -578,14 +607,18 @@ export function createCircleRouter() {
         .where(and(eq(feedHearts.postId, postId), eq(feedHearts.userId, auth.userId)));
       return c.json({ ok: true, hearted: false });
     } else {
-      await db.insert(feedHearts).values({ postId, userId: auth.userId });
+      await db.insert(feedHearts).values({ postId, userId: auth.userId }).onConflictDoNothing();
       return c.json({ ok: true, hearted: true });
     }
   });
 
   app.post("/sos", async (c) => {
     const auth = c.get("auth");
-    const body = await c.req.json<{ action: "start" | "advance" | "clear" }>();
+    const body = await c.req.json<{ action?: string }>().catch(() => null);
+    const action = body?.action;
+    if (action !== "start" && action !== "advance" && action !== "clear") {
+      return c.json({ error: "Invalid action" }, 400);
+    }
     const db = getDb();
     const ctx = await loadCircleForUser(db, auth);
     const parentId = ctx.parent?.userId ?? auth.userId;
@@ -597,11 +630,11 @@ export function createCircleRouter() {
       .orderBy(desc(sosEvents.startedAt))
       .limit(1);
 
-    if (body.action === "start") {
+    if (action === "start") {
       if (latest && latest.status !== "resolved") {
         return c.json({ ok: true, status: latest.status });
       }
-      const fhmFirst = ctx.fhm?.fullName.split(" ")[0] || "Ananya";
+      const fhmFirst = ctx.fhm?.fullName.split(" ")[0] || "Care Team";
       const familyFirst = ctx.family?.fullName.split(" ")[0] || "your family";
       const deskCity = ctx.parent?.city || ctx.circle.city || "Care";
       const [created] = await db
@@ -618,7 +651,7 @@ export function createCircleRouter() {
       return c.json({ ok: true, status: created.status });
     }
 
-    if (body.action === "advance") {
+    if (action === "advance") {
       if (!latest || latest.status === "resolved") {
         return c.json({ ok: true, status: latest?.status ?? "idle" });
       }
@@ -634,7 +667,7 @@ export function createCircleRouter() {
       return c.json({ ok: true, status: nextStatus });
     }
 
-    if (body.action === "clear") {
+    if (action === "clear") {
       if (latest && latest.status !== "resolved") {
         await db
           .update(sosEvents)
@@ -654,8 +687,8 @@ export function createCircleRouter() {
 
   app.post("/messages", async (c) => {
     const auth = c.get("auth");
-    const body = await c.req.json<{ body: string }>();
-    const trimmed = body.body?.trim();
+    const body = await c.req.json<{ body?: string }>().catch(() => null);
+    const trimmed = body?.body?.trim();
     if (!trimmed) {
       return c.json({ error: "Message body cannot be empty" }, 400);
     }

@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { and, eq, gt, isNull, ne, or } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, ne } from "drizzle-orm";
 import {
   authSessions,
   careCircles,
@@ -10,12 +10,7 @@ import {
   parentProfiles,
   users,
 } from "../db/index.js";
-import {
-  generateInviteCode,
-  normalizeIdentifier,
-  normalizeInviteCode,
-  sha256Hex,
-} from "../lib/crypto.js";
+import { generateInviteCode, normalizeInviteCode, sha256Hex } from "../lib/crypto.js";
 import { issueSession } from "../lib/sessions.js";
 import { type AuthEnv, requireAuth } from "../middleware/auth.js";
 
@@ -44,6 +39,7 @@ async function lookupInvitePreviewByCode(db: ReturnType<typeof getDb>, code: str
   const [row] = await db
     .select({
       inviteId: parentInvites.id,
+      circleId: parentInvites.circleId,
       inviteCode: parentInvites.inviteCode,
       parentNameHint: parentInvites.parentNameHint,
       parentCityHint: parentInvites.parentCityHint,
@@ -71,8 +67,8 @@ export function createInvitesRouter() {
     }
 
     const body = await c.req
-      .json<{ parentName?: string; parentCity?: string }>()
-      .catch(() => ({ parentName: undefined, parentCity: undefined }));
+      .json<{ parentName?: string; parentCity?: string; regenerate?: boolean }>()
+      .catch(() => ({ parentName: undefined, parentCity: undefined, regenerate: false }));
 
     const db = getDb();
     const [circle] = await db
@@ -95,8 +91,58 @@ export function createInvitesRouter() {
         .where(eq(careCircles.id, circle.id));
     }
 
+    const now = new Date();
+    if (!body.regenerate) {
+      const [existingActive] = await db
+        .select()
+        .from(parentInvites)
+        .where(
+          and(
+            eq(parentInvites.circleId, circle.id),
+            isNull(parentInvites.acceptedAt),
+            gt(parentInvites.expiresAt, now)
+          )
+        )
+        .orderBy(desc(parentInvites.createdAt))
+        .limit(1);
+
+      if (existingActive) {
+        if (
+          parentNameHint !== existingActive.parentNameHint ||
+          parentCityHint !== existingActive.parentCityHint
+        ) {
+          await db
+            .update(parentInvites)
+            .set({ parentNameHint, parentCityHint })
+            .where(eq(parentInvites.id, existingActive.id));
+        }
+        const code = existingActive.inviteCode;
+        return c.json(
+          {
+            ok: true,
+            reused: true,
+            code,
+            circleId: circle.id,
+            shareUrl: `${getInviteWebBaseUrl()}/invite?code=${code}`,
+            appUrl: `allblue://invite?code=${code}`,
+            circleTitle: circle.title,
+            familyName: auth.fullName,
+            parentNameHint,
+            parentCityHint,
+            expiresAt: existingActive.expiresAt.toISOString(),
+          },
+          200
+        );
+      }
+    } else {
+      await db
+        .update(parentInvites)
+        .set({ expiresAt: now })
+        .where(and(eq(parentInvites.circleId, circle.id), isNull(parentInvites.acceptedAt)));
+    }
+
     const code = generateInviteCode(8);
-    const expiresAt = new Date(Date.now() + INVITE_DAYS * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(now.getTime() + INVITE_DAYS * 24 * 60 * 60 * 1000);
 
     await db.insert(parentInvites).values({
       circleId: circle.id,
@@ -113,7 +159,9 @@ export function createInvitesRouter() {
     return c.json(
       {
         ok: true,
+        reused: false,
         code,
+        circleId: circle.id,
         shareUrl,
         appUrl,
         circleTitle: circle.title,
@@ -148,6 +196,7 @@ export function createInvitesRouter() {
     return c.json({
       ok: true,
       code: row.inviteCode,
+      circleId: row.circleId,
       circleTitle: row.circleTitle,
       familyName: row.familyName,
       parentNameHint: row.parentNameHint,
@@ -212,6 +261,8 @@ export function createInvitesRouter() {
           fullName: users.fullName,
           role: users.role,
           city: users.city,
+          email: users.email,
+          phone: users.phone,
           preferredLang: users.preferredLang,
         })
         .from(authSessions)
@@ -266,17 +317,24 @@ export function createInvitesRouter() {
         }
       }
 
+      const now = new Date();
       const [claimed] = await db
         .update(parentInvites)
         .set({
-          acceptedAt: new Date(),
+          acceptedAt: now,
           acceptedByUserId: sessionRow.userId,
         })
-        .where(and(eq(parentInvites.id, invite.id), isNull(parentInvites.acceptedAt)))
+        .where(
+          and(
+            eq(parentInvites.id, invite.id),
+            isNull(parentInvites.acceptedAt),
+            gt(parentInvites.expiresAt, now)
+          )
+        )
         .returning({ id: parentInvites.id });
 
       if (!claimed) {
-        return c.json({ error: "This invite link was just used on another device." }, 409);
+        return c.json({ error: "This invite link is expired or was just used on another device." }, 409);
       }
 
       const nextName = (body.fullName || "").trim() || sessionRow.fullName || invite.parentNameHint?.trim() || "Parent";
@@ -371,6 +429,7 @@ export function createInvitesRouter() {
           role: "parent",
           city: nextCity,
           preferredLang: sessionRow.preferredLang,
+          hasRecoveryContact: Boolean(sessionRow.email || sessionRow.phone),
         },
       });
     }
@@ -380,68 +439,41 @@ export function createInvitesRouter() {
       return c.json({ error: "Please enter your name." }, 400);
     }
 
-    const rawPhone = (body.phone || "").trim();
-    const rawEmail = (body.email || "").trim();
-    const parsedPhone = rawPhone ? normalizeIdentifier(rawPhone) : null;
-    const parsedEmail = rawEmail ? normalizeIdentifier(rawEmail) : null;
-    const phone = parsedPhone?.channel === "phone" ? parsedPhone.identifier : null;
-    const email = parsedEmail?.channel === "email" ? parsedEmail.identifier : null;
-
-    if (rawEmail && !email) {
-      return c.json({ error: "Enter a valid email address or leave it blank." }, 400);
-    }
-    if (rawPhone && !phone) {
-      return c.json({ error: "Enter a valid phone number or leave it blank." }, 400);
-    }
-
     const city = (body.city || "").trim() || invite.parentCityHint || "Hyderabad";
 
-    if (phone || email) {
-      const contactFilters = [];
-      if (phone) contactFilters.push(eq(users.phone, phone));
-      if (email) contactFilters.push(eq(users.email, email));
-      const [conflict] = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(contactFilters.length === 2 ? or(contactFilters[0], contactFilters[1]) : contactFilters[0])
-        .limit(1);
-
-      if (conflict) {
-        return c.json(
-          {
-            error:
-              "That email or phone already has an account. Sign in with your email first, then open this invite link—or leave email blank.",
-          },
-          409
-        );
-      }
-    }
-
-    // Strictly enforce parent-only registration for invite acceptance
+    // Strictly enforce parent-only, no-OTP registration for invite acceptance.
+    // Never store unverified phone/email on the account so strangers cannot claim someone else's contact info.
     const [createdParent] = await db
       .insert(users)
       .values({
         fullName,
         role: "parent",
-        phone,
-        email,
+        phone: null,
+        email: null,
         city,
         preferredLang: "en",
       })
       .returning();
 
+    const now = new Date();
     const [claimed] = await db
       .update(parentInvites)
       .set({
-        acceptedAt: new Date(),
+        acceptedAt: now,
         acceptedByUserId: createdParent.id,
       })
-      .where(and(eq(parentInvites.id, invite.id), isNull(parentInvites.acceptedAt)))
+      .where(
+        and(
+          eq(parentInvites.id, invite.id),
+          isNull(parentInvites.acceptedAt),
+          gt(parentInvites.expiresAt, now)
+        )
+      )
       .returning({ id: parentInvites.id });
 
     if (!claimed) {
       await db.delete(users).where(eq(users.id, createdParent.id));
-      return c.json({ error: "This invite link was just used on another device." }, 409);
+      return c.json({ error: "This invite link is expired or was just used on another device." }, 409);
     }
 
     await db.insert(circleMembers).values({
@@ -475,7 +507,7 @@ export function createInvitesRouter() {
 
     await db
       .update(parentInvites)
-      .set({ expiresAt: new Date() })
+      .set({ expiresAt: now })
       .where(
         and(
           eq(parentInvites.circleId, invite.circleId),
@@ -497,6 +529,7 @@ export function createInvitesRouter() {
           role: createdParent.role,
           city: createdParent.city,
           preferredLang: createdParent.preferredLang,
+          hasRecoveryContact: false,
         },
       },
       201
@@ -527,8 +560,7 @@ export function createInviteWebRouter() {
     ]);
   });
 
-  app.get("/invite", async (c) => {
-    const rawCode = c.req.query("code") || "";
+  async function renderInvitePage(c: import("hono").Context, rawCode: string) {
     const code = normalizeInviteCode(rawCode);
     const db = getDb();
     const row = code ? await lookupInvitePreviewByCode(db, code) : null;
@@ -545,8 +577,10 @@ export function createInviteWebRouter() {
             : `${row.familyName} invited you to join ${row.circleTitle} as Parent.`;
 
     const displayCode = row?.inviteCode || code || "—";
-    const appDeepLink =
-      displayCode !== "—" ? `allblue://invite?code=${encodeURIComponent(displayCode)}` : "allblue://invite";
+    const hasCode = displayCode !== "—";
+    const appDeepLink = hasCode
+      ? `allblue://invite?code=${encodeURIComponent(displayCode)}`
+      : "allblue://invite";
 
     return c.html(`<!doctype html>
 <html lang="en">
@@ -578,11 +612,14 @@ export function createInviteWebRouter() {
         <div class="code-value" id="codeVal">${escapeHtml(displayCode)}</div>
       </div>
       <a class="btn btn-primary" href="${escapeHtml(appDeepLink)}">Open in allblue app</a>
-      <button class="btn btn-secondary" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${escapeHtml(displayCode)}').then(()=>{this.textContent='Copied!';this.style.color='#1f7a4d'})">Copy invite code</button>
+      ${hasCode ? `<button class="btn btn-secondary" type="button" onclick="navigator.clipboard&&navigator.clipboard.writeText('${escapeHtml(displayCode)}').then(()=>{this.textContent='Copied!';this.style.color='#1f7a4d'})">Copy invite code</button>` : ""}
     </main>
   </body>
 </html>`);
-  });
+  }
+
+  app.get("/invite", (c) => renderInvitePage(c, c.req.query("code") || ""));
+  app.get("/invite/:code", (c) => renderInvitePage(c, c.req.param("code") || ""));
 
   return app;
 }
